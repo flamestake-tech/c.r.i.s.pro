@@ -59,7 +59,9 @@
     const timer = new Promise(r => setTimeout(() => r('timeout'), 10000));
     let db = null, user = null, room = null;
     try {
-      if (g.claude && typeof g.claude.use === 'function') {
+      if (g.OP_BACKEND && g.OP_BACKEND.enabled()) { // hospedagem própria (Supabase): mesmo formato de API
+        const b = await g.OP_BACKEND.connect(); db = b.db; user = b.user; room = b.room; S.assetsObj = b.assets; S.shareFileFn = b.shareFile; S.backend = 'supabase';
+      } else if (g.claude && typeof g.claude.use === 'function') {
         [db, user] = await Promise.race([Promise.all([g.claude.use('db'), g.claude.use('user')]), timer.then(() => [null, null])]);
         try { room = await Promise.race([g.claude.use('room'), sleep(4000).then(() => null)]); } catch (_) { room = null; }
       }
@@ -229,7 +231,11 @@
     } catch (_) { return null; }
   }
 
-  g.OP_STORE = { S, init, on: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, newId,
+  // armazenamento de arquivos: o do runtime (claude assets) ou o da hospedagem própria
+  async function assets() { if (S.assetsObj) return S.assetsObj; if (S.mode === 'local') return null; try { return g.claude && await g.claude.use('assets'); } catch (_) { return null; } }
+  // compartilhamento de arquivo com os participantes de uma campanha (aplicado no backend próprio; no runtime claude os arquivos não têm ACL)
+  async function shareFile(assetId, campId, on) { if (S.shareFileFn && assetId) return S.shareFileFn(assetId, campId, on); }
+  g.OP_STORE = { S, init, assets, shareFile, on: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, newId,
     watchDoc, watchCol, getDoc, getCol, setDoc, delDoc,
     saveSheet, watchMySheets, watchSheet, deleteSheet, sheetPath,
     watchMyHomebrew, watchGlobalContent, saveHomebrew, deleteHomebrew,

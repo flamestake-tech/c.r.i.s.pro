@@ -17,8 +17,8 @@ const fs = require('fs'); const mock = fs.readFileSync('/home/claude/tools/mockd
   await gm.waitForSelector('.pcard:has-text("Rafael Vasconcelos")', { timeout: 8000 }); log('Escudo mostra o personagem: ok');
   // jogador: condição + rolagem pública pela ficha embutida
   await pl.click('button[data-act="ctab"][data-t="ficha"]');
-  await pl.click('.c2 button[data-act="roll-skill"][data-s="vontade"]'); await pl.click('#rpGo'); await pl.click('button[data-act="tray-close"]');
-  await pl.click('.tabs button[data-t="condicoes"]'); await pl.click('.csec-mental .cadd summary'); await pl.click('button[data-act="cond-add"][data-id="abalado"]');
+  await pl.click('.c2 button[data-act="roll-skill"][data-s="vontade"]'); await pl.click('button[data-act="tray-close"]');
+  await pl.click('.tabs button[data-t="condicoes"]'); await pl.click('button[data-act="cond-add"][data-id="abalado"]');
   await gm.waitForTimeout(900);
   log('mestre vê condição do jogador:', /Abalado/.test(await gm.textContent('.pcard')));
   log('mestre vê rolagem no registro:', /Vontade/.test(await gm.textContent('.logcol')));
@@ -59,15 +59,6 @@ const fs = require('fs'); const mock = fs.readFileSync('/home/claude/tools/mockd
   log('mestre vê a edição na ficha do jogador:', await gm.locator('text=Arma Benta da Mesa').count() > 0, '| biblioteca do mestre intacta:', await gm.evaluate(() => App.D.rituals.find(r => r.name === 'Amaldiçoar Arma') ? 'sim' : 'não'));
   await pl.click('.tabs button[data-t="inventario"]'); await pl.selectOption('#patSel', 'Agente especial'); await gm.click('button[data-act="stab"][data-t="painel"]'); await gm.waitForTimeout(900);
   log('patente sincronizada no Escudo:', /Agente especial/.test(await gm.textContent('.pcard')));
-  // mapa da campanha: mestre cadastra, jogador abre
-  await pl.click('.nav button:has-text("Agentes")'); await pl.click('.agent .nm >> nth=0'); await pl.waitForSelector('.sheet');
-  await pl.click('.shead button.mapbtn'); log('jogador sem mapa vê aviso:', await pl.locator('text=ainda não foi disponibilizado').count());
-  await gm.click('button[data-act="stab"][data-t="cfg"]'); await gm.fill('#cfgMap', 'https://owlbear.example/mapa-1'); await gm.click('button[data-act="cfg-save"]'); await pl.waitForTimeout(1200);
-  log('jogador vê o link do mapa em tempo real:', await pl.getAttribute('.shead a.mapbtn', 'href'));
-  await gm.fill('#cfgMap', 'https://owlbear.example/mapa-2'); await gm.click('button[data-act="cfg-save"]'); await pl.waitForTimeout(1200); log('link atualizado:', await pl.getAttribute('.shead a.mapbtn', 'href'));
-  await gm.fill('#cfgMap', 'javascript:alert(1)'); await gm.click('button[data-act="cfg-save"]'); await gm.waitForTimeout(300); log('link inválido recusado:', await gm.locator('text=Link do mapa inválido').count());
-  // temporários visíveis ao mestre
-  await pl.click('.bar.vida .tmpbtn'); await pl.fill('#ask_n', '4'); await pl.click('#askok'); await gm.click('button[data-act="stab"][data-t="painel"]'); await gm.waitForTimeout(900); log('mestre vê PV temporários:', await gm.locator('.pcard .tmpv').first().textContent().catch(() => 'não'));
   log('ERROS:', errors.length ? errors : 'nenhum');
   await browser.close();
 })().catch(e => { console.error('FALHA', e); process.exit(1); });

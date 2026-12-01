@@ -1,5 +1,5 @@
 /* Material de Apoio — resumo próprio para consulta rápida. Não substitui os livros.
-   LR = Ordem Paranormal RPG, Livro de Regras v1.2 · SaH = Sobrevivendo ao Horror. Páginas impressas. */
+   LR = Ordem Paranormal RPG, LR v1.2 · SaH = Sobrevivendo ao Horror. Páginas impressas. */
 (function (g) {
   const C = [
     { id: 'basicas', n: 1, title: 'Regras Básicas', topics: [

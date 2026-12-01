@@ -356,6 +356,9 @@
 
   // ---------- Pedidos do mestre aplicados pela ficha do jogador ----------
   const reqSubs = new Map();
+  // exportado para o módulo do Escudo (shield.js)
+  App.enterCamp = enterCamp;
+  App._cx = { partyCards, mesaLog, hiddenTools, fichasTab, rollsTab, notesTab, cfgView, playerName, saveCamp, allEvents, rerender, combatPanel, campDocs, safeUrl };
   App.startRequests = function () {
     const tick = () => {
       for (const r of App.camps.joins) {

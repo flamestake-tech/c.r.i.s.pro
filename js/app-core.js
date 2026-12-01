@@ -58,7 +58,7 @@
     const f = ov.querySelector('input,select,textarea,button.primary'); if (f) setTimeout(() => f.focus(), 30);
     if (onMount) onMount(ov.querySelector('.modal'));
   };
-  App.closeModal = () => { const o = $('#ov'); if (o) o.remove(); };
+  App.closeModal = () => { const o = $('#ov'); if (o) o.remove(); App._modalBack = null; };
   App.confirm = function (msg, yes, label) {
     App.modal(`<h3>Confirmar</h3><p>${esc(msg)}</p><div class="ft"><button class="btn ghost" data-act="modal-close">Cancelar</button><button class="btn primary" id="cfy">${esc(label || 'Confirmar')}</button></div>`,
       m => m.querySelector('#cfy').addEventListener('click', () => { App.closeModal(); yes(); }));
@@ -195,7 +195,7 @@
   };
 
   // ---------- navegação ----------
-  const ROUTES = { home: 'Agentes', gm: 'Sou o Mestre', camps: 'Campanhas', roll: 'Rolagem Livre', apoio: 'Material de Apoio', content: 'Conteúdo', admin: 'Admin' };
+  const ROUTES = { home: 'Agentes', camps: 'Campanhas', roll: 'Rolagem Livre', apoio: 'Material de Apoio', content: 'Conteúdo', admin: 'Admin' };
   App.go = function (route, params) {
     const inCamp = (r) => r === 'camp' || r === 'shield';
     if (inCamp(App.route) && !inCamp(route) && !(params && params.backTo) && App.leaveCamp) App.leaveCamp();
@@ -207,7 +207,7 @@
   function header() {
     const S = Store.S;
     const nav = Object.entries(ROUTES).filter(([k]) => k !== 'admin' || App.isAdmin())
-      .map(([k, v]) => `<button data-act="go" data-r="${k}" ${(App.route === k || (k === 'home' && ['sheet', 'wizard'].includes(App.route)) || (k === 'camps' && App.route === 'camp') || (k === 'gm' && App.route === 'shield')) ? 'aria-current="page"' : ''}>${v}</button>`).join('');
+      .map(([k, v]) => `<button data-act="go" data-r="${k}" ${(App.route === k || (k === 'home' && ['sheet', 'wizard'].includes(App.route)) || (k === 'camps' && ['camp', 'shield', 'gm'].includes(App.route)) || (k === 'gm' && App.route === 'shield')) ? 'aria-current="page"' : ''}>${v}</button>`).join('');
     const st = S.mode === 'cloud' ? (App.saveState === 'error' ? ['err', 'Erro ao salvar'] : App.saveState === 'dirty' ? ['warn', 'Salvando…'] : ['ok', 'Sincronizado na nuvem'])
       : S.mode === 'local' ? ['warn', 'Somente neste navegador'] : ['', 'Conectando…'];
     const top = $('#top');
@@ -262,7 +262,7 @@
         <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" data-act="edit-wizard" data-id="${esc(ch.id)}">Editar</button><button class="btn sm" data-act="dup-char" data-id="${esc(ch.id)}">Duplicar</button><button class="btn sm" data-act="export-char" data-id="${esc(ch.id)}">Exportar</button><button class="btn sm danger" data-act="del-char" data-id="${esc(ch.id)}">Excluir</button></div></div></article>`;
     }).join('');
     return `${modeNote}<section class="hero"><div class="hero-bg" aria-hidden="true"></div><div class="hero-in"><img class="hero-logo" src="img/logo.png" alt="C.R.I.S. PRO" width="640" height="205"><h1>Agentes</h1>
-      <p style="margin-top:10px">Fichas de Ordem Paranormal RPG com cálculo automático (Livro de Regras v1.2 e Sobrevivendo ao Horror), rolagens na mesa e campanhas em tempo real.</p>
+      <p style="margin-top:10px">Fichas de Ordem Paranormal RPG com cálculo automático (LR v1.2 e Sobrevivendo ao Horror), rolagens na mesa e campanhas em tempo real.</p>
       <div class="row" style="margin-top:16px"><button class="btn primary" data-act="new-char">Criar personagem</button><label class="btn" tabindex="0">Importar JSON<input type="file" accept="application/json,.json" id="importFile" hidden></label><button class="btn ghost" data-act="go" data-r="roll">Rolagem livre</button></div></div></section>
       ${list.length ? `<div class="agents">${cards}</div>` : `<div class="empty">Nenhum agente registrado. Crie o primeiro ou importe uma ficha.</div>`}`;
   }
@@ -377,11 +377,11 @@
     const choice = (path, cur, opts) => `<div class="seg" role="radiogroup">${opts.map(([v, l, sub]) => `<button role="radio" aria-checked="${String(cur) === String(v)}" class="${String(cur) === String(v) ? 'on' : ''}" data-act="wiz-set" data-k="${path}" data-v="${v}"><b>${l}</b>${sub ? `<span>${sub}</span>` : ''}</button>`).join('')}</div>`;
     const card = (title, desc, html, tag) => `<article class="setcard"><div class="sc-h"><h3>${title}</h3>${tag || ''}</div><p class="small muted">${desc}</p>${html}</article>`;
     return `<h2>Configurações da campanha</h2><p class="muted small">Defina as regras da mesa antes de criar o personagem. Elas decidem que conteúdos aparecem nas próximas etapas. Na dúvida, pergunte ao mestre.</p>
-      <div class="note small" style="margin:12px 0">Sistema: <b>Ordem Paranormal RPG</b> · Livro de Regras <b>versão 1.2</b></div>
+      <div class="note small" style="margin:12px 0">Sistema: <b>Ordem Paranormal RPG</b> · LR <b>versão 1.2</b></div>
       <div class="setgrid">
-        ${card('Sobrevivendo ao Horror', 'Libera as origens, trilhas, rituais, itens e a classe Sobrevivente do suplemento.', choice('settings.sah', s.sah !== false, [[true, 'Usar', 'conteúdo SaH liberado'], [false, 'Não usar', 'só o Livro de Regras']]), '<span class="badge b-sah">SaH</span>')}
+        ${card('Sobrevivendo ao Horror', 'Libera as origens, trilhas, rituais, itens e a classe Sobrevivente do suplemento.', choice('settings.sah', s.sah !== false, [[true, 'Usar', 'conteúdo SaH liberado'], [false, 'Não usar', 'só o LR']]), '<span class="badge b-sah">SaH</span>')}
         ${card('Conteúdo homebrew', 'Mostra o conteúdo personalizado cadastrado por você ou publicado pelo administrador.', choice('settings.homebrew', s.homebrew !== false, [[true, 'Usar', 'inclui o conteúdo da mesa'], [false, 'Não usar', 'apenas conteúdo oficial']]))}
-        ${card('Sistema de progressão', 'Como o personagem evolui entre missões.', choice('settings.progression', s.progression === 'patentes' ? 'patentes' : 'nex', [['nex', 'NEX padrão', 'Livro de Regras'], ['patentes', 'Por patentes', 'SaH p.108']]))}
+        ${card('Sistema de progressão', 'Como o personagem evolui entre missões.', choice('settings.progression', s.progression === 'patentes' ? 'patentes' : 'nex', [['nex', 'NEX padrão', 'LR'], ['patentes', 'Por patentes', 'SaH p.108']]))}
       </div>
       <div class="label" style="margin:18px 0 8px">Regras opcionais</div>
       <div class="setgrid">${D.optional.filter(o => o.book !== 'sah' || s.sah !== false).map(o => `<button class="optcard ${opt[o.id] ? 'on' : ''}" role="switch" aria-checked="${!!opt[o.id]}" data-act="wiz-set" data-k="settings.optional.${o.id}" data-v="${!opt[o.id]}">
@@ -397,14 +397,14 @@
     const c = o.book === 'sah' ? '#ffd23f' : o.book === 'homebrew' ? '#6fd3ff' : '#39ff8a';
     return `<span class="oemb ${big ? 'big' : ''}" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" fill="#030805" stroke="${c}" stroke-width="2"/><circle cx="32" cy="32" r="23" fill="none" stroke="${c}" stroke-width="1" stroke-dasharray="2 3" opacity=".7"/><text x="32" y="39" text-anchor="middle" font-family="Cinzel,serif" font-size="${ini.length > 1 ? 19 : 23}" font-weight="700" fill="${c}">${esc(ini)}</text></svg></span>`;
   };
-  const bookBadge = (b) => b === 'sah' ? '<span class="badge b-sah">SaH</span>' : b === 'homebrew' ? '<span class="badge b-cu">Homebrew</span>' : '<span class="badge b-of">Livro de Regras</span>';
+  const bookBadge = (b) => b === 'sah' ? '<span class="badge b-sah">SaH</span>' : b === 'homebrew' ? '<span class="badge b-cu">Homebrew</span>' : '<span class="badge b-of">LR</span>';
   App.bookBadge = bookBadge;
   function wOrigin(ch) {
     const list = App.list('origins', ch); const q = (App.wiz.q || '').toLowerCase(); const fb = App.wiz.ob || '';
     const shown = list.filter(o => (!q || o.name.toLowerCase().includes(q)) && (!fb || o.book === fb));
     return `<div class="ph"><h2>Origem</h2><div class="row"><input type="search" id="oq" placeholder="Buscar origem" style="width:220px" value="${esc(App.wiz.q || '')}"><button class="btn sm ghost" data-act="go-content" data-t="origins">Criar origem personalizada</button></div></div>
       <p class="muted small">A origem é o que o personagem fazia antes da Ordem. Ela dá <b>duas perícias treinadas</b> (marcadas automaticamente) e um <b>poder</b>. Toque num cartão para ver os detalhes e confirmar.</p>
-      <div class="seg sm" style="margin:10px 0 14px">${[['', 'Todas'], ['base', 'Livro de Regras'], ['sah', 'Sobrevivendo ao Horror'], ['homebrew', 'Homebrew']].filter(([k]) => k !== 'sah' || ch.settings.sah !== false).map(([k, l]) => `<button class="${fb === k ? 'on' : ''}" data-act="wiz-ob" data-v="${k}"><b>${l}</b></button>`).join('')}</div>
+      <div class="seg sm" style="margin:10px 0 14px">${[['', 'Todas'], ['base', 'LR'], ['sah', 'Sobrevivendo ao Horror'], ['homebrew', 'Homebrew']].filter(([k]) => k !== 'sah' || ch.settings.sah !== false).map(([k, l]) => `<button class="${fb === k ? 'on' : ''}" data-act="wiz-ob" data-v="${k}"><b>${l}</b></button>`).join('')}</div>
       ${ch.originId && R.getOrigin(ch, D, App.hb) ? `<div class="note acc small" style="margin-bottom:12px">Origem escolhida: <b>${esc(R.getOrigin(ch, D, App.hb).name)}</b>. Perícias treinadas aplicadas: ${(R.getOrigin(ch, D, App.hb).skills || []).map(skName).map(esc).join(' e ') || 'à escolha do mestre'}.</div>` : ''}
       <div class="ocards">${shown.map(o => `<button class="ocard ${ch.originId === o.id ? 'on' : ''} ${o.book === 'sah' ? 'sah' : ''}" data-act="wiz-origin-info" data-id="${esc(o.id)}">
         ${App.originEmblem(o)}<span class="oc-c"><span class="oc-n">${esc(o.name)}${ch.originId === o.id ? ' <span class="badge b-ed">Escolhida</span>' : ''}</span>
@@ -416,9 +416,10 @@
     const sk = (o.skills || []);
     App.modal(`<div class="mh"><h3>${esc(o.name)} ${bookBadge(o.book)}</h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${window.OP_ICONS.x}</button></div>
       <div class="mb"><div class="det"><div><div class="img oimg">${App.originEmblem(o, true)}</div></div>
-        <div><p>${esc(INFO().ORI && INFO().ORI[o.id] || '')}</p><div class="facts"><div class="fact hl"><div class="k">Perícias treinadas</div><div class="v">${sk.map(skName).map(esc).join(' e ') || 'à escolha do mestre'}</div></div><div class="fact hl"><div class="k">Poder</div><div class="v">${esc(o.power || '—')}</div></div>${o.req ? `<div class="fact"><div class="k">Requisito</div><div class="v">${esc(o.req)}</div></div>` : ''}<div class="fact"><div class="k">Livro</div><div class="v">${o.book === 'sah' ? 'Sobrevivendo ao Horror' : o.book === 'homebrew' ? 'Conteúdo homebrew' : 'Livro de Regras v1.2'}</div></div></div></div></div>
+        <div><p>${esc(INFO().ORI && INFO().ORI[o.id] || '')}</p><div class="facts"><div class="fact hl"><div class="k">Perícias treinadas</div><div class="v">${sk.map(skName).map(esc).join(' e ') || 'à escolha do mestre'}</div></div><div class="fact hl"><div class="k">Poder</div><div class="v">${esc(o.power || '—')}</div></div>${o.req ? `<div class="fact"><div class="k">Requisito</div><div class="v">${esc(o.req)}</div></div>` : ''}<div class="fact"><div class="k">Livro</div><div class="v">${o.book === 'sah' ? 'Sobrevivendo ao Horror' : o.book === 'homebrew' ? 'Conteúdo homebrew' : 'LR v1.2'}</div></div></div></div></div>
         <div class="sec"><span class="label">Poder: ${esc(o.power || '')}</span><p style="white-space:pre-wrap">${esc(o.desc || '')}</p></div>
         <div class="sec"><span class="label">Regras ao escolher</span><ul class="small"><li>As perícias ${sk.map(skName).map(esc).join(' e ') || 'da origem'} ficam treinadas automaticamente (+5).</li><li>Se a classe também der uma dessas perícias, escolha outra perícia no lugar (LR, capítulo 1).</li><li>O poder entra sozinho na aba Habilidades da ficha.</li></ul></div>
+        ${o.book !== 'homebrew' && App.bookTextSection ? App.bookTextSection('origin:' + o.id, o.book === 'sah' ? 'SaH' : 'LR') : ''}
         <div class="ft"><button class="btn ghost" data-act="modal-close">Voltar</button><button class="btn primary" data-act="wiz-origin" data-id="${esc(o.id)}">${ch.originId === o.id ? 'Manter esta origem' : 'Escolher esta origem'}</button></div></div>`, null, true);
   }
   // perícias automáticas (origem e classe): marca como treinada e guarda a fonte; ao trocar, desfaz só o que foi automático
@@ -464,7 +465,7 @@
     return `<article class="clscard k-${kind} ${on ? 'on' : ''}"><h3>${esc(c.name)}${on ? ' <span class="badge b-ed">Escolhida</span>' : ''}</h3>
       <div class="clsbody" tabindex="0" aria-label="Detalhes de ${esc(c.name)}">
         <p><b>${esc(CLS_DESC[c.id] || c.desc || 'Classe personalizada.')}</b></p>
-        <p class="tiny dim">${c.book === 'sah' ? 'Sobrevivendo ao Horror' : c.book === 'homebrew' ? 'Homebrew' : 'Livro de Regras'}</p>
+        <p class="tiny dim">${c.book === 'sah' ? 'Sobrevivendo ao Horror' : c.book === 'homebrew' ? 'Homebrew' : 'LR'}</p>
         <div class="carac"><div class="ct">Características</div>
           <div class="cr"><span>Pontos de vida iniciais</span><b>${c.pv0}+Vigor</b></div><div class="cs"><span>${step}</span><span>${pvN}</span></div>
           <div class="cr"><span>Pontos de esforço iniciais</span><b>${c.pe0}+Presença</b></div><div class="cs"><span>${step}</span><span>${peN}</span></div>
@@ -503,9 +504,10 @@
     const cls = R.getClass(ch, D, App.hb); const cur = cls && cls.survivor ? (ch.stage || 1) : ch.nex; const lbl = (n) => cls && cls.survivor ? n + 'º estágio' : 'NEX ' + n + '%';
     App.modal(`<div class="mh"><h3>${esc(t.name)} ${bookBadge(t.book)}</h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${window.OP_ICONS.x}</button></div>
       <div class="mb"><p>${esc((INFO().TRI || {})[t.id] || '')}</p>
-        <div class="facts"><div class="fact hl"><div class="k">Classe</div><div class="v">${esc(cls ? cls.name : t.cls)}</div></div><div class="fact"><div class="k">Requisitos</div><div class="v">${esc(t.special || 'Ser da classe ' + (cls ? cls.name : t.cls))}</div></div><div class="fact"><div class="k">Livro</div><div class="v">${t.book === 'sah' ? 'Sobrevivendo ao Horror' : t.book === 'homebrew' ? 'Homebrew' : 'Livro de Regras v1.2'}</div></div><div class="fact"><div class="k">Seu ${cls && cls.survivor ? 'estágio' : 'NEX'} atual</div><div class="v">${lbl(cur)}</div></div></div>
+        <div class="facts"><div class="fact hl"><div class="k">Classe</div><div class="v">${esc(cls ? cls.name : t.cls)}</div></div><div class="fact"><div class="k">Requisitos</div><div class="v">${esc(t.special || 'Ser da classe ' + (cls ? cls.name : t.cls))}</div></div><div class="fact"><div class="k">Livro</div><div class="v">${t.book === 'sah' ? 'Sobrevivendo ao Horror' : t.book === 'homebrew' ? 'Homebrew' : 'LR v1.2'}</div></div><div class="fact"><div class="k">Seu ${cls && cls.survivor ? 'estágio' : 'NEX'} atual</div><div class="v">${lbl(cur)}</div></div></div>
         <div class="sec"><span class="label">Progressão e habilidades</span>${(t.abilities || []).map(a => `<div class="tprog ${a.nex <= cur ? 'ok' : ''}"><span class="tp-n num">${cls && cls.survivor ? a.nex + 'º' : a.nex + '%'}</span><div><b>${esc(a.name)}</b> <span class="tiny ${a.nex <= cur ? '' : 'muted'}">${a.nex <= cur ? 'liberada' : 'liberada em ' + lbl(a.nex)}</span><div class="small">${esc(a.desc)}</div>${a.fx && Object.keys(a.fx).length ? `<div class="tiny" style="color:var(--hl)">Efeito aplicado automaticamente na ficha quando liberada.</div>` : ''}</div></div>`).join('')}</div>
         <p class="tiny dim">Habilidades não são liberadas antes do ${cls && cls.survivor ? 'estágio' : 'NEX'} indicado.</p>
+        ${t.book !== 'homebrew' && App.bookTextSection ? App.bookTextSection('trail:' + t.id, t.book === 'sah' ? 'SaH' : 'LR') : ''}
         <div class="ft"><button class="btn ghost" data-act="modal-close">Voltar</button><button class="btn primary" data-act="wiz-trail" data-id="${esc(t.id)}">${ch.trailId === t.id ? 'Manter esta trilha' : 'Escolher esta trilha'}</button></div></div>`, null, true);
   }
   function wReview(ch) {

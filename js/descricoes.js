@@ -1,5 +1,5 @@
 /* Textos explicativos da plataforma (perícias, resistências, proficiências, origens e trilhas).
-   Escritos com palavras próprias a partir do Livro de Regras (LR) e de Sobrevivendo ao Horror (SaH):
+   Escritos com palavras próprias a partir do LR (LR) e de Sobrevivendo ao Horror (SaH):
    os valores mecânicos (DTs, penalidades, ações) seguem os livros; a prosa não reproduz o texto original. */
 (function (g) {
   'use strict';

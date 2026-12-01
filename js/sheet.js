@@ -4,7 +4,7 @@
   const App = window.App, D = App.D, R = App.R, Store = App.Store, esc = App.esc, sg = App.sg, IC = window.OP_ICONS;
   const ELN = R.ELEMENT_NAMES;
   const CAT = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI'];
-  const TABS = [['pericias', 'Perícias', 'tab-pericias-only'], ['combate', 'Combate'], ['habilidades', 'Habilidades'], ['rituais', 'Rituais'], ['inventario', 'Inventário'], ['condicoes', 'Condições'], ['descricao', 'Descrição'], ['ajustes', 'Ajustes']];
+  const TABS = [['pericias', 'Perícias', 'tab-pericias-only'], ['combate', 'Combate'], ['habilidades', 'Habilidades'], ['rituais', 'Rituais'], ['inventario', 'Inventário'], ['condicoes', 'Condições'], ['descricao', 'Descrição'], ['documentos', 'Documentos'], ['ajustes', 'Ajustes']];
 
   function current() { if (App.params.ext) return { ch: App.params.ext, ro: true }; return { ch: App.chars.get(App.params.id), ro: false }; }
   App.currentChar = () => current().ch;
@@ -24,7 +24,7 @@
     const d = App.compute(ch);
     if (!TABS.some(t => t[0] === App.sheetTab)) App.sheetTab = 'combate';
     const tab = App.sheetTab;
-    const body = { pericias: () => `<div class="panel">${skillsBlock(ch, d, ro)}</div>`, combate, habilidades, rituais, inventario, condicoes, descricao, ajustes }[tab] || combate;
+    const body = { pericias: () => `<div class="panel">${skillsBlock(ch, d, ro)}</div>`, combate, habilidades, rituais, inventario, condicoes, descricao, documentos: (ch, d, ro) => App.docsTab(ch, d, ro), ajustes }[tab] || combate;
     return `${ro ? `<div class="note acc" style="margin-bottom:12px">Ficha de outro jogador em tempo real (somente leitura). Alterações de PV/PE/SAN vão como pedido para a ficha do jogador. <button class="btn sm" data-act="back-camp">Voltar ao Escudo</button></div>` : ''}
       ${head(ch, d, ro)}
       <div class="sheet"><section class="c1">${status(ch, d, ro)}</section><section class="c2">${skillsBlock(ch, d, ro)}</section>
@@ -89,10 +89,10 @@
     const a = ro ? 'gm-req' : 'res-step';
     return `<div class="bar ${cls}"><div class="cap">${label}</div><div class="barrow"><div class="track"><i class="fill" style="width:${pct}%"></i>${tpct ? `<i class="tmp" style="left:${pct}%;width:${tpct}%"></i>` : ''}
       <button data-act="${a}" data-k="${k}" data-v="-5" aria-label="−5 ${label}">«</button><button data-act="${a}" data-k="${k}" data-v="-1" aria-label="−1 ${label}">‹</button>
-      <span class="v" role="button" tabindex="0" data-act="${ro ? '' : 'res-edit'}" data-k="${k}" title="Editar ${label}"><b>${r.cur}</b><span class="sl">/</span><span class="mx">${r.max}</span></span>
+      <span class="v" role="button" tabindex="0" data-act="${ro ? '' : 'res-edit'}" data-k="${k}" title="Editar ${label}${r.temp ? ` (${r.cur} atuais + ${r.temp} temporários de ${r.max})` : ''}"><b>${r.cur}</b>${r.temp ? `<span class="tmpv" title="Pontos temporários">+${r.temp}</span>` : ''}<span class="sl">/</span><span class="mx">${r.max}</span></span>
       <button data-act="${a}" data-k="${k}" data-v="1" aria-label="+1 ${label}">›</button><button data-act="${a}" data-k="${k}" data-v="5" aria-label="+5 ${label}">»</button></div>
       ${!ro ? `<button class="tmpbtn ${r.temp ? 'on' : ''}" data-act="res-temp" data-k="${k}" title="Pontos temporários de ${label}" aria-label="Pontos temporários de ${label}">+</button>` : `<span class="tmpbtn ${r.temp ? 'on' : ''}" aria-hidden="true">${r.temp ? '' : ''}</span>`}</div>
-      ${r.temp ? `<div class="tmpline"><span class="tmpchip">+${r.temp} temporário${r.temp > 1 ? 's' : ''}</span><span class="tiny muted">gastos primeiro · somem no fim da cena</span>${!ro ? `<button class="btn sm ghost" data-act="res-temp-clear" data-k="${k}">Remover</button>` : ''}</div>` : ''}</div>`;
+</div>`;
   }
   function status(ch, d, ro) {
     const prot = ch.inventory.filter(i => i.kind === 'protecao' && i.equipped).map(i => i.name).join(', ');
@@ -175,14 +175,20 @@
   const POWER_GROUPS = [['origem', 'Habilidade de origem'], ['classe', 'Poderes de classe'], ['geral', 'Poderes gerais'], ['paranormal', 'Poderes paranormais'], ['variavel', 'Variáveis (poderes de elemento escolhido)'], ['especial', 'Habilidades especiais'], ['homebrew', 'Conteúdo homebrew']];
   function powerInfo(p) { const def = R.powerDef(p, D, App.hb) || {}; const c = p.custom || {}; return { def, name: c.name || def.name || 'Poder', desc: c.desc || def.desc || '', req: c.req || def.req || '' }; }
   // Habilidades: uma barra (filtrar · adicionar · nova) e só as categorias que têm conteúdo.
+  // Marcadores de fonte: origem (verde), classe (rosa), trilha (azul), paranormal (roxo), outras (amarelo).
+  const SRC_DOT = { o: 'Origem', c: 'Classe', t: 'Trilha', p: 'Poder paranormal', x: 'Outras fontes' };
+  const dots = (ks) => `<span class="sdots" aria-label="Fonte: ${[...new Set(ks)].map(k => SRC_DOT[k]).join(', ')}">${[...new Set(ks)].map(k => `<i class="sd sd-${k}" title="${SRC_DOT[k]}"></i>`).join('')}</span>`;
+  function powerSources(p) { const def = R.powerDef(p, D, App.hb) || {}; const k = []; const s0 = p.source || 'especial';
+    if (s0 === 'origem') k.push('o'); else if (s0 === 'classe') k.push('c'); else if (s0 === 'trilha') k.push('t'); else if (s0 === 'paranormal') k.push('p'); else k.push('x');
+    if ((def.type === 'paranormal' || p.transcend) && !k.includes('p')) k.push('p'); return k; }
   function habilidades(ch, d, ro) {
     const prog = d.progression; const q = (App.filt.hab || '').toLowerCase(); const showLocked = !!App.showLockedAbil;
     const match = (name, desc) => !q || String(name || '').toLowerCase().includes(q) || String(desc || '').toLowerCase().includes(q);
     const abilRows = (list, src) => list.map((a, i) => ({ a, i, ov: App.abilityOv(ch, src, a) || {} })).filter(x => (x.a.unlocked || showLocked) && match(x.ov.name || x.a.name, x.ov.desc || x.a.desc))
-      .map(({ a, i, ov }) => `<div class="hrow ${a.unlocked ? '' : 'locked'}"><button class="hr-main" data-act="det-ability" data-src="${src}" data-i="${i}"><span class="hr-nex num">${esc(a.label)}</span><span class="hr-t"><b>${esc(ov.name || a.name)}</b>${ov.name || ov.desc ? ' ' + App.originBadge('editado') : ''}<span class="hr-d">${esc(ov.desc || a.desc)}</span></span></button>${!ro ? `<button class="ibtn sm" data-act="ed-ability" data-src="${src}" data-i="${i}" title="Editar" aria-label="Editar ${esc(a.name)}">${IC.pencil}</button>` : ''}</div>`).join('');
+      .map(({ a, i, ov }) => `<div class="hrow ${a.unlocked ? '' : 'locked'}"><button class="hr-main" data-act="det-ability" data-src="${src}" data-i="${i}"><span class="hr-nex num">${esc(a.label)}</span><span class="hr-t"><b>${dots([src === 'trail' ? 't' : 'c'])}${esc(ov.name || a.name)}</b>${ov.name || ov.desc ? ' ' + App.originBadge('editado') : ''}<span class="hr-d">${esc(ov.desc || a.desc)}</span></span></button>${!ro ? `<button class="ibtn sm" data-act="ed-ability" data-src="${src}" data-i="${i}" title="Editar" aria-label="Editar ${esc(a.name)}">${IC.pencil}</button>` : ''}</div>`).join('');
     const isVar = (p) => p.source === 'paranormal' && ((R.powerDef(p, D, App.hb) || {}).fx || {}).elem === 'var';
     const powerRow = (p) => { const pi = powerInfo(p); const cost = p.cost != null && p.cost !== '' ? p.cost : ''; const el = pi.def.fx && pi.def.fx.elem && pi.def.fx.elem !== 'var' ? pi.def.fx.elem : p.elem;
-      return `<div class="hrow"><button class="hr-main" data-act="det-power" data-u="${p.uid}">${p.img ? `<img class="thumb" src="${IC.src(p.img).replace(/"/g, '%22')}" alt="">` : `<span class="hr-nex num">${p.nex != null && p.nex !== '' ? esc(p.nex) + '%' : '—'}</span>`}<span class="hr-t"><b>${esc(pi.name)}</b>${el ? ` <span class="chip el-${esc(el)}">${esc(ELN[el] || el)}</span>` : ''}${p.transcend ? ' <span class="chip">Transcender</span>' : ''}${App.powerOrigin(p) !== 'oficial' ? ' ' + App.originBadge(App.powerOrigin(p)) : ''}<span class="hr-d">${esc(pi.desc)}</span></span></button>
+      return `<div class="hrow"><button class="hr-main" data-act="det-power" data-u="${p.uid}">${p.img ? `<img class="thumb" src="${IC.src(p.img).replace(/"/g, '%22')}" alt="">` : `<span class="hr-nex num">${p.nex != null && p.nex !== '' ? esc(p.nex) + '%' : '—'}</span>`}<span class="hr-t"><b>${dots(powerSources(p))}${esc(pi.name)}</b>${el ? ` <span class="chip el-${esc(el)}">${esc(ELN[el] || el)}</span>` : ''}${p.transcend ? ' <span class="chip">Transcender</span>' : ''}${App.powerOrigin(p) !== 'oficial' ? ' ' + App.originBadge(App.powerOrigin(p)) : ''}<span class="hr-d">${esc(pi.desc)}</span></span></button>
         ${cost !== '' && !ro ? `<button class="btn sm" data-act="use-power" data-u="${p.uid}">Usar · ${esc(cost)} PE</button>` : ''}${!ro ? `<button class="ibtn sm" data-act="ed-power" data-u="${p.uid}" title="Editar" aria-label="Editar ${esc(pi.name)}">${IC.pencil}</button>` : ''}</div>`; };
     const groups = [];
     if (d.cls) { const rows = abilRows(prog.class, 'class'); if (rows) groups.push([`Habilidades de classe · ${esc(d.cls.name)}`, rows]); }
@@ -194,6 +200,7 @@
     }
     const locked = (prog.class || []).concat(prog.trail || []).filter(a => !a.unlocked).length;
     return `<div class="filt"><input class="u" type="search" id="f_hab" data-filt="hab" placeholder="Filtrar habilidades" value="${esc(App.filt.hab || '')}">${!ro ? '<button class="btn sm primary" data-act="hab-add">Adicionar</button><button class="btn sm outline" data-act="hab-new">Nova habilidade</button>' : ''}</div>
+      ${groups.length ? `<div class="sdlegend">${Object.entries(SRC_DOT).map(([k, l]) => `<span><i class="sd sd-${k}"></i>${l}</span>`).join('')}</div>` : ''}
       ${groups.map(([t, html]) => `<section class="hgroup"><h4>${t}</h4>${html}</section>`).join('') || `<div class="empty">${q ? 'Nenhuma habilidade com esse nome.' : 'Nenhuma habilidade ainda.'}</div>`}
       ${locked ? `<button class="btn sm ghost" data-act="hab-locked" style="margin-top:6px">${showLocked ? 'Ocultar' : 'Mostrar'} habilidades ainda bloqueadas (${locked})</button>` : ''}`;
   }
@@ -206,7 +213,7 @@
   function ritRow(ch, d, r, def, ro) {
     const vari = ritVariable(def); const el = r.el || (def.el || [])[0]; const rc = R.ritualCost(ch, D, App.hb, r, null, d);
     const img = r.img || (vari ? '' : IC.defaultFor('ritual', el)); const src = img ? IC.src(img) : '';
-    return `<div class="acc rit"><div class="hd" data-act="det-ritual" data-u="${r.uid}">${src ? `<img class="thumb" src="${src.replace(/"/g, '%22')}" alt="">` : ''}<div><div class="tt">${esc(def.name)}</div><div class="meta">${vari ? `<span class="chip">Variável: ${(def.el || []).map(e => ELN[e] || e).join(' / ')}${r.el ? ' · usando ' + esc(ELN[r.el] || r.el) : ''}</span> ` : `<span class="chip el-${esc(el)}">${esc(ELN[el] || el)} ${def.circ}º</span> `}<b>Custo:</b> <i>${rc.cost} PE</i> &nbsp;<b>Execução:</b> <i>${esc(def.exec || '—')}</i> &nbsp;<b>Alcance:</b> <i>${esc(def.range || '—')}</i></div></div>
+    return `<div class="acc rit"><div class="hd" data-act="det-ritual" data-u="${r.uid}">${src ? `<img class="thumb" src="${src.replace(/"/g, '%22')}" alt="">` : ''}<div><div class="tt">${esc(def.name)}</div><div class="meta">${vari ? `<span class="chip">Variável</span> ` : `<span class="chip el-${esc(el)}">${esc(ELN[el] || el)} ${def.circ}º</span> `}<b>Custo:</b> <i>${rc.cost} PE</i> &nbsp;<b>Execução:</b> <i>${esc(def.exec || '—')}</i> &nbsp;<b>Alcance:</b> <i>${esc(def.range || '—')}</i></div></div>
       <span style="margin-left:auto" class="row">${App.ritualOrigin(r) !== 'oficial' ? App.originBadge(App.ritualOrigin(r)) : ''}${!ro ? `<button class="btn sm primary" data-act="cast" data-u="${r.uid}">Conjurar</button><button class="ibtn" data-act="ed-ritual" data-u="${r.uid}" title="Editar" aria-label="Editar ${esc(def.name)}">${IC.pencil}</button>` : ''}</span></div></div>`;
   }
   // Indicador discreto do limite (o cálculo continua automático: classe, NEX, trilha e poderes).
@@ -218,17 +225,26 @@
         ${!ro ? `<label class="f" style="max-width:240px;margin-top:6px">Ajuste manual (mestre, selos, estudo)<input type="number" data-bind="ritualExtra" data-num="1" value="${Number(ch.ritualExtra) || 0}"></label>` : ''}
         <p class="tiny dim" style="margin:6px 0 0">LR p.32, 34-35, 114, 126; SaH p.108.</p></div></details></div>`;
   }
+  // Rituais: Elemento (Conhecimento, Sangue, Morte, Energia, Medo) → Círculo → ordem alfabética. Seções recolhíveis; Variáveis à parte.
+  const RIT_EL_ORDER = ['conhecimento', 'sangue', 'morte', 'energia', 'medo'];
+  App.ritClosed = App.ritClosed || new Set();
   function rituais(ch, d, ro) {
-    const q = (App.filt.rituais || '').toLowerCase(); const fe = App.ritEl || ''; const fc = App.ritCirc || '';
-    let list = (ch.rituals || []).map(r => ({ r, def: R.ritualDef(r, D, App.hb) || r.custom || {} })).filter(x => x.def.name)
-      .filter(x => (!q || x.def.name.toLowerCase().includes(q)) && (!fe || (fe === 'var' ? ritVariable(x.def) : !ritVariable(x.def) && x.def.el[0] === fe)) && (!fc || String(x.def.circ) === fc));
-    const key = App.ritSort || 'elemento'; const ei = (x) => ritVariable(x.def) ? 99 : R.ELEMENTS.indexOf(x.def.el[0]);
-    list.sort((a, b) => key === 'circulo' ? (a.def.circ - b.def.circ) || a.def.name.localeCompare(b.def.name) : key === 'nome' ? a.def.name.localeCompare(b.def.name) : (ei(a) - ei(b)) || a.def.circ - b.def.circ || a.def.name.localeCompare(b.def.name));
-    const sel = (id, cur, opts) => `<select id="${id}" class="u fsel">${opts.map(([v, l]) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+    const q = (App.filt.rituais || '').toLowerCase(); const C = App.ritClosed;
+    const all = (ch.rituals || []).map(r => ({ r, def: R.ritualDef(r, D, App.hb) || r.custom || {} })).filter(x => x.def.name && (!q || x.def.name.toLowerCase().includes(q)));
+    const abc = (a, b) => a.def.name.localeCompare(b.def.name, 'pt-BR');
+    const open = (k) => q || !C.has(k);
+    const els = RIT_EL_ORDER.map(el => {
+      const mine = all.filter(x => !ritVariable(x.def) && x.def.el[0] === el); if (!mine.length) return '';
+      const kE = 'e:' + el;
+      const circles = [1, 2, 3, 4].map(c => { const rs = mine.filter(x => Number(x.def.circ) === c).sort(abc); if (!rs.length) return ''; const kC = `c:${el}:${c}`;
+        return `<div class="rcirc ${open(kC) ? 'open' : ''}"><button class="rc-hd" data-act="rit-tog" data-k="${kC}" aria-expanded="${open(kC)}">${IC.chev}<b>${c}º círculo</b><span class="cnt">${rs.length}</span></button>${open(kC) ? `<div class="rc-bd">${rs.map(x => ritRow(ch, d, x.r, x.def, ro)).join('')}</div>` : ''}</div>`; }).join('');
+      return `<section class="relem el-${el} ${open(kE) ? 'open' : ''}"><button class="re-hd" data-act="rit-tog" data-k="${kE}" aria-expanded="${open(kE)}">${IC.el(el)}<b>${esc(ELN[el])}</b><span class="cnt">${mine.length}</span>${IC.chev}</button>${open(kE) ? `<div class="re-bd">${circles}</div>` : ''}</section>`;
+    }).join('');
+    const vari = all.filter(x => ritVariable(x.def)).sort(abc);
+    const varSec = vari.length ? `<section class="relem el-var ${open('e:var') ? 'open' : ''}"><button class="re-hd" data-act="rit-tog" data-k="e:var" aria-expanded="${open('e:var')}"><span class="elic var" aria-hidden="true">?</span><b>Variáveis</b><span class="cnt">${vari.length}</span>${IC.chev}</button>${open('e:var') ? `<div class="re-bd"><p class="tiny muted" style="margin:0 0 6px">Rituais de mais de um elemento. Ficam fora da organização por elemento e não usam símbolo.</p>${vari.map(x => ritRow(ch, d, x.r, x.def, ro)).join('')}</div>` : ''}</section>` : '';
     return `<div class="filt"><input class="u" type="search" id="f_rituais" data-filt="rituais" placeholder="Pesquisar ritual" value="${esc(App.filt.rituais || '')}">${!ro ? '<button class="btn sm primary" data-act="add-ritual">Adicionar</button><button class="btn sm outline" data-act="new-ritual">Personalizado</button>' : ''}</div>
-      <div class="filt fl2">${sel('ritEl', fe, [['', 'Todos os elementos']].concat(R.ELEMENTS.map(e => [e, ELN[e]]), [['var', 'Variáveis']]))}${sel('ritCirc', fc, [['', 'Todos os círculos'], ['1', '1º círculo'], ['2', '2º círculo'], ['3', '3º círculo'], ['4', '4º círculo']])}${sel('ritSort', key, [['elemento', 'Ordenar por elemento'], ['circulo', 'Ordenar por círculo'], ['nome', 'Ordenar por nome']])}</div>
       ${ritualBudgetBlock(ch, d, ro)}
-      <div class="rlist">${list.map(x => ritRow(ch, d, x.r, x.def, ro)).join('') || `<div class="empty">${(ch.rituals || []).length ? 'Nenhum ritual com esses filtros.' : 'Nenhum ritual conhecido.'}</div>`}</div>`;
+      ${all.length ? `<div class="rtree">${els}${varSec}</div>` : `<div class="empty">${(ch.rituals || []).length ? 'Nenhum ritual com esse nome.' : 'Nenhum ritual conhecido.'}</div>`}`;
   }
 
   // ---------- INVENTÁRIO ----------
@@ -337,7 +353,7 @@
       return `<article class="icard t-${App.catTab}">${img ? `<img class="ic-img" src="${img.replace(/"/g, '%22')}" alt="">` : ''}<button class="ic-body" data-cat-det="${esc(x.key)}" aria-label="Detalhes de ${esc(x.name)}"><span class="ic-n">${esc(x.name)}</span><span class="ic-s">${esc(x.sub || '')}</span>
         ${desc ? `<span class="ic-d">${esc(desc.length > 110 ? desc.slice(0, 108) + '…' : desc)}</span>` : ''}
         <span class="ic-m">${x.meta.filter(z => z[1] !== '' && z[1] != null).slice(0, 4).map(z => `<span><i>${esc(z[0])}</i> ${esc(z[1])}</span>`).join('')}</span></button>
-        <div class="ic-f"><span class="tiny dim">${x.book}</span><span class="qty"><button type="button" data-q="-1" aria-label="Menos">−</button><input type="number" min="1" value="1" aria-label="Quantidade"><button type="button" data-q="1" aria-label="Mais">+</button></span><button class="btn sm outline addplus" data-cat-add="${esc(x.key)}">Adicionar</button></div></article>`; };
+        <div class="ic-f"><span class="tiny dim">${x.book}</span><button class="btn sm ghost" data-cat-det="${esc(x.key)}">Detalhes</button><button class="btn sm outline addplus" data-cat-add="${esc(x.key)}">Adicionar</button></div></article>`; };
     const draw = (m) => {
       const list = catalog(App.catTab, ch); const q = (App.catQ || '').toLowerCase(); const shown = list.filter(x => !q || x.name.toLowerCase().includes(q));
       m.querySelector('#catBody').innerHTML = `<div class="cattop"><div class="seg sm">${CAT_TABS.map(([k, l]) => `<button class="${App.catTab === k ? 'on' : ''}" data-cat-tab="${k}"><b>${l}</b></button>`).join('')}</div>
@@ -352,10 +368,10 @@
           <div class="facts">${x.meta.filter(z => z[1] !== '' && z[1] != null).map(z => fact(z[0], z[1], z[0] === 'Dano' || z[0] === 'Defesa')).join('')}${src.explosive && src.explosive.res ? fact('Resistência', src.explosive.res) : ''}</div>${src.img ? '</div></div>' : '</div>'}
           ${desc ? sec('Descrição', `<p style="white-space:pre-wrap">${esc(desc)}</p>`) : ''}
           ${x.key.startsWith('c:') && src.book === 'sah' ? '<p class="tiny dim">Efeito completo em Sobrevivendo ao Horror.</p>' : ''}
-          <div class="ft"><button class="btn ghost" id="catBack">← Catálogo</button><span class="qty"><button type="button" data-q="-1" aria-label="Menos">−</button><input type="number" id="dq" min="1" value="1" aria-label="Quantidade"><button type="button" data-q="1" aria-label="Mais">+</button></span><button class="btn primary" id="dAdd">Adicionar ao inventário</button></div></div>`, m => {
+          ${App.bookTextSection ? App.bookTextSection('item:' + key, x.book) : ''}
+          <div class="ft"><button class="btn ghost" id="catBack">← Catálogo</button><label class="row small" style="gap:6px">Quantidade <input type="number" id="dq" min="1" value="1" style="width:80px"></label><button class="btn primary" id="dAdd">Adicionar ao inventário</button></div></div>`, m => {
         m.querySelector('#catBack').addEventListener('click', () => addItemModal(App.catTab));
         m.querySelector('#dAdd').addEventListener('click', () => { addToInventory(ch, key, m.querySelector('#dq').value); addItemModal(App.catTab); });
-        m.addEventListener('click', e => { const b2 = e.target.closest('[data-q]'); if (b2) { const i = m.querySelector('#dq'); i.value = Math.max(1, (Number(i.value) || 1) + Number(b2.dataset.q)); } });
       }, true);
     };
     App.modal(`<div class="mh"><h3>Adicionar itens</h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${IC.x}</button></div><div class="mb"><input type="search" id="catQ" placeholder="Pesquisar pelo nome" value="${esc(App.catQ || '')}" style="margin-bottom:10px"><div id="catBody"></div></div>`, m => {
@@ -365,8 +381,7 @@
       m.addEventListener('click', e => {
         const tb = e.target.closest('[data-cat-tab]'); if (tb) { App.catTab = tb.dataset.catTab; return draw(m); }
         const ow = e.target.closest('[data-cat-own]'); if (ow) { App.catalogOwn = ow.dataset.catOwn === '1'; return draw(m); }
-        const qb = e.target.closest('[data-q]'); if (qb) { const i = qb.parentElement.querySelector('input'); i.value = Math.max(1, (Number(i.value) || 1) + Number(qb.dataset.q)); return; }
-        const ad = e.target.closest('[data-cat-add]'); if (ad) { const qv = ad.closest('.icard').querySelector('.qty input').value; addToInventory(ch, ad.dataset.catAdd, qv); ad.textContent = 'Adicionado ✓'; setTimeout(() => { if (ad.isConnected) ad.textContent = 'Adicionar'; }, 1200); return; }
+        const ad = e.target.closest('[data-cat-add]'); if (ad) { addToInventory(ch, ad.dataset.catAdd, 1); ad.textContent = 'Adicionado ✓'; setTimeout(() => { if (ad.isConnected) ad.textContent = 'Adicionar'; }, 1200); return; }
         const dt = e.target.closest('[data-cat-det]'); if (dt) return detail(dt.dataset.catDet);
       });
     }, true);
@@ -382,7 +397,7 @@
   }
 
   // ---------- CONDIÇÕES ----------
-  // Condições: Físicas e Mentais. A divisão segue as marcações do Livro de Regras (p.310): condições marcadas como
+  // Condições: Físicas e Mentais. A divisão segue as marcações do LR (p.310): condições marcadas como
   // "mental" ou "medo" são mentais; as demais são físicas. Condições personalizadas usam a categoria escolhida ao criar.
   const condCat = (c) => { if (c.cat) return c.cat; const def = condDef(c.id || c) || {}; return ['mental', 'medo'].includes(def.kind) ? 'mental' : 'fisica'; };
   App.condCat = condCat;
@@ -393,7 +408,7 @@
         <div class="cr-d">${esc(desc)}</div>
         <div class="cr-dur"><span>Duração</span>${ro ? `<b>${esc(c.duration || (c.rounds ? c.rounds + ' rodada(s)' : 'até o fim da cena'))}</b>` : `<input class="u" type="text" data-cbind="${c.uid}.duration" value="${esc(c.duration || '')}" placeholder="fim da cena"><span>Rodadas</span><input class="u" type="number" min="0" style="width:60px" data-cbind="${c.uid}.rounds" value="${c.rounds || ''}">`}</div></div>`; };
     const sec = (cat, title, hint) => {
-      const autos = d.cond.auto.filter(id => condCat(id) === cat).map(id => { const def = condDef(id) || { name: id, desc: '' }; return `<div class="crow on auto"><div class="cr-h"><b class="cr-n">${esc(def.name)}</b><span class="tag-s hl">automática</span></div><div class="cr-d">${esc(def.desc)}</div></div>`; }).join('');
+      const autos = d.cond.auto.filter(id => condCat(id) === cat).map(id => { const def = condDef(id) || { name: id, desc: '' }; return `<div class="crow on auto"><div class="cr-h"><b class="cr-n">${esc(def.name)}</b><span class="tag-s hl">automática</span>${d.cond.automate ? '' : '<span class="tag-s">sem efeito (automatização desligada)</span>'}</div><div class="cr-d">${esc(def.desc)}</div></div>`; }).join('');
       const act = ch.conditions.filter(c => c.active !== false && condCat(c) === cat), ended = ch.conditions.filter(c => c.active === false && condCat(c) === cat);
       const lib = D.conditions.filter(c => condCat(c.id) === cat && !['machucado', 'morrendo', 'perturbado', 'enlouquecendo'].includes(c.id));
       return `<section class="csec csec-${cat}"><div class="cs-h"><h4>${title}</h4><span class="cnt">${act.length + d.cond.auto.filter(id => condCat(id) === cat).length} ativa(s)</span></div><p class="tiny muted" style="margin:0 0 8px">${hint}</p>
@@ -401,7 +416,10 @@
         ${!ro ? `<details class="cadd"><summary>Adicionar condição ${cat === 'mental' ? 'mental' : 'física'}</summary><div class="chips" style="margin-top:8px">${lib.map(c => `<button class="rchip" data-act="cond-add" data-id="${c.id}" title="${esc(c.desc)}">${esc(c.name)}</button>`).join('')}<button class="rchip" data-act="cond-custom" data-cat="${cat}">+ Personalizada</button></div></details>` : ''}
         ${ended.length ? `<details class="cadd"><summary>Encerradas (${ended.length})</summary>${ended.map(row).join('')}</details>` : ''}</section>`;
     };
-    return `<p class="small muted" style="margin-top:0">Lista do Livro de Regras (p.310). Encerram no fim da cena, salvo indicação. Efeitos iguais não se acumulam: vale o mais severo.</p>
+    const autoOn = !(ch.settings && ch.settings.condAuto === false);
+    return `<div class="condauto ${autoOn ? 'on' : 'off'}"><button class="switch ${autoOn ? 'on' : ''}" role="switch" aria-checked="${autoOn}" ${ro ? 'disabled' : 'data-act="cond-auto"'} aria-label="Automatizar efeitos das condições"><i></i></button>
+        <div><b>Automatizar efeitos das condições: ${autoOn ? 'LIGADO' : 'DESLIGADO'}</b><div class="tiny muted">${autoOn ? 'Penalidades em Defesa, dados, deslocamento e custos entram sozinhas nos cálculos e saem quando a condição termina (vale a mais severa, sem acumular).' : 'As condições continuam listadas, mas nenhum efeito é aplicado. Ajuste os valores manualmente (ex.: em Outros nas perícias).'}</div></div></div>
+      <p class="small muted" style="margin-top:0">Lista do LR (p.310). Encerram no fim da cena, salvo indicação. Efeitos iguais não se acumulam: vale o mais severo.</p>
       <div class="csplit">${sec('fisica', 'Condições físicas', 'Corpo, movimento, sentidos e saúde.')}${sec('mental', 'Condições mentais', 'Marcadas no livro como mentais ou de medo.')}</div>`;
   }
 
@@ -479,7 +497,7 @@
         ${info.notes ? `<div class="sec"><span class="label">Regras especiais</span><p class="small">${esc(info.notes)}</p></div>` : ''}
         ${s ? `<details class="sec"><summary class="label" style="cursor:pointer">Composição do bônus e ajustes desta ficha</summary><p class="small">${s.parts.map(p => esc(p[0]) + ' ' + sg(p[1])).join(' · ') || '—'}</p>
           ${!ro ? `<div class="grid g3" style="margin-top:8px"><label class="f">Atributo usado<select data-bind="skills.${id}.attr">${R.ATTRS.map(a => `<option ${a === s.attr ? 'selected' : ''}>${a}</option>`).join('')}</select></label><label class="f">Dados extras (±O)<input type="number" data-bind="skills.${id}.dice" data-num="1" value="${Number(st.dice) || 0}"></label><label class="f">Exige kit e não tem<select data-bind="skills.${id}.needsKit"><option value="" ${!st.needsKit ? 'selected' : ''}>Não</option><option value="1" ${st.needsKit ? 'selected' : ''}>Sim (−5)</option></select></label></div>` : ''}</details>` : ''}
-        <p class="tiny dim" style="margin-top:10px">Resumo do Livro de Regras v1.2, capítulo 2 (Perícias).</p>
+        <p class="tiny dim" style="margin-top:10px">Resumo do LR v1.2, capítulo 2 (Perícias).</p>
         <div class="ft">${s && !ro && App.route === 'sheet' ? `<button class="btn primary" data-act="roll-skill" data-s="${id}">Rolar ${esc(def.name)}</button>` : ''}<button class="btn ghost" data-act="modal-close">Fechar</button></div></div>`, null, true);
   };
 
@@ -501,26 +519,28 @@
 
   // ---------- JANELAS DE DETALHES ----------
   function detailShell(title, imgRef, imgAct, facts, sections, foot) {
-    App.modal(`<div class="mh"><h3>${esc(title)}</h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${IC.x}</button></div>
+    const bt = App._bt; App._bt = null; if (bt && App.bookTextSection) sections = (sections || '') + App.bookTextSection(bt[0], bt[1]);
+    App.modal(`<div class="mh"><button class="btn sm ghost mback" data-act="modal-back" aria-label="Voltar">← Voltar</button><h3>${esc(title)}</h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${IC.x}</button></div>
       <div class="mb"><div class="det">${imgRef !== null ? `<div><div class="img">${IC.img(imgRef) || ''}</div>${imgAct ? `<button class="btn sm ghost" style="width:120px;margin-top:6px" ${imgAct}>Trocar imagem</button>` : ''}</div>` : ''}
       <div style="${imgRef === null ? 'grid-column:1/-1' : ''}"><div class="facts">${facts}</div></div></div>${sections}${foot ? `<div class="ft">${foot}</div>` : ''}</div>`, null, true);
   }
   App.detailShell = detailShell;
   const sec = (label, html) => html ? `<div class="sec"><span class="label">${esc(label)}</span>${html}</div>` : '';
   function ritualDetail(ch, r, def, d, ro) {
-    const el = r ? (r.el || def.el[0]) : def.el[0];
+    const el = ritVariable(def) ? null : (r ? (r.el || def.el[0]) : def.el[0]);
     const rc = r ? R.ritualCost(ch, D, App.hb, r, null, d) : { cost: R.RITUAL_COST[def.circ], parts: [] };
     const dt = r ? R.ritualDT(ch, D, App.hb, r, d) : null;
-    const facts = [fact('Elemento', (def.el || []).map(e => ELN[e]).join(' / '), true), fact('Círculo', def.circ + 'º', true), fact('Custo', rc.cost + ' PE', true), dt ? fact('DT', dt, true) : '', fact('Execução', def.exec), fact('Alcance', def.range), fact(def.targetKind || 'Alvo', def.target), fact('Duração', def.dur), def.res ? fact('Resistência', def.res) : ''].join('');
+    const facts = [fact('Elemento', ritVariable(def) ? 'Variável' : (def.el || []).map(e => ELN[e]).join(' / '), true), fact('Círculo', def.circ + 'º', true), fact('Custo', rc.cost + ' PE', true), dt ? fact('DT', dt, true) : '', fact('Execução', def.exec), fact('Alcance', def.range), fact(def.targetKind || 'Alvo', def.target), fact('Duração', def.dur), def.res ? fact('Resistência', def.res) : ''].join('');
     const enh = (def.enh || []).map(e => { const ok = !e.circ || d.maxCircle == null || e.circ <= d.maxCircle; return `<div class="row small" style="margin:4px 0"><span class="chip ${ok ? 'on' : ''}">${esc(e.k)}</span><span>+${e.pe} PE (total ${rc.cost + e.pe} PE)${e.circ ? ` · requer ${e.circ}º círculo` : ''}${e.af ? ' e afinidade' : ''}</span>${!ok ? '<span class="tiny" style="color:var(--warn)">ainda indisponível</span>' : ''}</div>`; }).join('');
-    const src = def.book === 'homebrew' ? 'Conteúdo personalizado' : `${def.book === 'sah' ? 'Sobrevivendo ao Horror' : 'Livro de Regras'}${def.page ? ', p.' + def.page : ''}`;
+    const src = def.book === 'homebrew' ? 'Conteúdo personalizado' : `${def.book === 'sah' ? 'SaH' : 'LR'}${def.page ? ', p.' + def.page : ''}`;
     const sections = sec('Efeito (resumo)', `<p>${esc(def.sum || '')}</p>`) + (def.desc ? sec('Descrição completa', `<p style="white-space:pre-wrap">${esc(def.desc)}</p>`) : '')
       + sec('Efeitos mecânicos', `<div class="small">${def.dmg ? `Rolagem principal: <b>${esc(def.dmg.dice)}</b> ${esc(def.dmg.type || '')}${d.fx.some(e => e.fx.ritualDmgInt) ? ' (+INT pelo Ritual Potente)' : ''}. ` : ''}Custo do Paranormal: ${el === 'medo' ? 'perde SAN igual ao custo e SAN permanente (1/2/3).' : `Ocultismo DT ${20 + rc.cost}; falha perde ${rc.cost} SAN.`}</div>`)
       + sec('Aprimoramentos', enh || '<span class="small muted">Sem formas avançadas.</span>')
-      + (r ? sec('Texto do seu livro / anotações', `<textarea data-rbind="${r.uid}.fullText" placeholder="Cole aqui o texto completo do ritual do seu livro, ou suas anotações. Fica salvo na ficha." ${ro ? 'disabled' : ''} style="min-height:140px">${esc(r.fullText || '')}</textarea>`) : '')
+      + (r ? sec('Anotações desta ficha', `<textarea data-rbind="${r.uid}.fullText" placeholder="Anotações sobre este ritual nesta ficha (o texto oficial vai em Texto do livro, abaixo)." ${ro ? 'disabled' : ''} style="min-height:80px">${esc(r.fullText || '')}</textarea>`) : '')
       + `<p class="tiny dim" style="margin-top:8px">Fonte: ${esc(src)}. Os efeitos detalhados das formas Discente e Verdadeira estão no livro.</p>`;
     const foot = r && !ro ? `<button class="btn danger" data-act="del-ritual" data-u="${r.uid}">Esquecer ritual</button><button class="btn" data-act="ed-ritual" data-u="${r.uid}">Editar</button>${def.dmg ? `<button class="btn" data-act="ritual-dmg" data-u="${r.uid}">Rolar ${esc(def.dmg.dice)}</button>` : ''}<button class="btn primary" data-act="cast" data-u="${r.uid}">Conjurar</button>` : '';
     const vImg = ritVariable(def) ? (r && r.img ? r.img : null) : (r ? (r.img || IC.defaultFor('ritual', el)) : IC.defaultFor('ritual', el));
+    App._bt = def.id && !['homebrew', 'custom'].includes(def.book) ? ['ritual:' + def.id, (def.book === 'sah' ? 'SaH' : 'LR') + (def.page ? ' p.' + def.page : '')] : null;
     detailShell(def.name + (r && App.ritualOrigin(r) === 'editado' ? ' (editado)' : ''), vImg, r && !ro ? `data-act="img-ritual" data-u="${r.uid}"` : '', facts, sections, foot);
   }
   function itemDetail(ch, it, d, ro) {
@@ -530,19 +550,20 @@
     if (it.explosive) { const dt = explosiveDT(it, d); facts.push(fact('Dano', it.explosive.dmg || '—', true), fact('Área', it.explosive.area), fact('Resistência', (it.explosive.res || '—') + (dt ? ` (DT ${dt})` : ''))); }
     const mods = (it.mods || []).map(id => { const m = App.modText(it, findMod(id) || { id, name: id, desc: '' }); return `<li><b>${esc(m.name)}</b> — ${esc(m.desc)}</li>`; }).join('') + (it.custMods || []).map(m => `<li><b>${esc(m.name)}</b> — ${esc(m.effect)}</li>`).join('');
     const curses = (it.curses || []).map(id => { const c = App.curseText(it, findCurse(id) || { id, name: id, desc: '' }); return `<li><b>${esc(c.name)}</b> (${esc(ELN[c.el] || 'variável')}) — ${esc(c.desc || '')}</li>`; }).join('');
-    detailShell(it.name, it.img || IC.defaultFor(it.explosive ? 'granada' : it.kind === 'municao' ? 'municao' : it.weapon && it.weapon.kind === 'fogo' ? 'fogo' : it.kind, it.el), !ro ? `data-act="img-item" data-u="${it.uid}"` : '', facts.join(''),
+    App._bt = App.itemSrcKey && App.itemSrcKey(it) ? ['item:' + App.itemSrcKey(it), ''] : null; detailShell(it.name, it.img || IC.defaultFor(it.explosive ? 'granada' : it.kind === 'municao' ? 'municao' : it.weapon && it.weapon.kind === 'fogo' ? 'fogo' : it.kind, it.el), !ro ? `data-act="img-item" data-u="${it.uid}"` : '', facts.join(''),
       (it.desc ? sec('Descrição', `<p style="white-space:pre-wrap">${esc(it.desc)}</p>`) : '') + (it.explosive ? sec('Efeito', `<p>${esc(it.explosive.effect || '')}</p>`) : '') + (it.ammoFor || it.props ? sec('Munição', `<p>${esc([it.ammoFor, it.props].filter(Boolean).join(' · '))}</p>`) : '') + (mods ? sec('Modificações (efeitos adicionais)', `<ul class="small fxlist">${mods}</ul>`) : '') + (curses ? sec('Maldições (efeitos adicionais)', `<ul class="small fxlist">${curses}</ul>`) : '') + (it.notes ? sec('Observações', `<p>${esc(it.notes)}</p>`) : ''),
       !ro ? `<button class="btn" data-act="ed-item" data-u="${it.uid}">Editar</button>${it.weapon ? `<button class="btn primary" data-act="attack" data-u="${it.uid}">Atacar</button>` : ''}${it.explosive ? `<button class="btn primary" data-act="throw" data-u="${it.uid}">Usar</button>` : ''}` : '');
   }
   function powerDetail(ch, p, def, ro) {
     const pi = p ? powerInfo(p) : { def, name: def.name, desc: def.desc, req: def.req };
-    const facts = [fact('Tipo', ({ combatente: 'Poder de combatente', especialista: 'Poder de especialista', ocultista: 'Poder de ocultista', todas: 'Poder de classe (todas)', geral: 'Poder geral', paranormal: 'Poder paranormal' })[pi.def.type] || (p ? p.source : '') || '—', true), fact('Requisitos', pi.req || 'nenhum'), p && p.cost !== '' && p.cost != null ? fact('Custo', p.cost + ' PE', true) : '', p && p.action ? fact('Ação', p.action) : '', p && p.nex ? fact('Obtido em', 'NEX ' + p.nex + '%') : '', pi.def.book ? fact('Fonte', pi.def.book === 'sah' ? 'Sobrevivendo ao Horror' : pi.def.book === 'base' ? 'Livro de Regras' : 'Homebrew') : ''].join('');
+    const facts = [fact('Tipo', ({ combatente: 'Poder de combatente', especialista: 'Poder de especialista', ocultista: 'Poder de ocultista', todas: 'Poder de classe (todas)', geral: 'Poder geral', paranormal: 'Poder paranormal' })[pi.def.type] || (p ? p.source : '') || '—', true), fact('Requisitos', pi.req || 'nenhum'), p && p.cost !== '' && p.cost != null ? fact('Custo', p.cost + ' PE', true) : '', p && p.action ? fact('Ação', p.action) : '', p && p.nex ? fact('Obtido em', 'NEX ' + p.nex + '%') : '', pi.def.book ? fact('Fonte', pi.def.book === 'sah' ? 'Sobrevivendo ao Horror' : pi.def.book === 'base' ? 'LR' : 'Homebrew') : ''].join('');
     const fx = pi.def.fx && Object.keys(pi.def.fx).filter(k => k !== 'elem').length ? `<p class="small">Aplicado automaticamente na ficha: ${Object.entries(pi.def.fx).filter(([k]) => k !== 'elem').map(([k, v]) => esc(k) + (typeof v === 'object' ? ' ' + esc(JSON.stringify(v)) : ' ' + esc(v))).join('; ')}</p>` : '';
     const edit = p && !ro ? `<div class="grid g3" style="margin-top:10px"><label class="f">Custo em PE<input type="number" data-pbind="${p.uid}.cost" value="${esc(p.cost == null ? '' : p.cost)}" min="0"></label><label class="f">Tipo de ação<input type="text" data-pbind="${p.uid}.action" value="${esc(p.action || '')}"></label><label class="f">NEX em que obteve<input type="number" data-pbind="${p.uid}.nex" value="${esc(p.nex || '')}"></label>
       ${p.source === 'paranormal' || (pi.def.fx && pi.def.fx.elem === 'var') ? `<label class="f">Elemento<select data-pbind="${p.uid}.elem"><option value="">—</option>${R.ELEMENTS.filter(e => e !== 'medo').map(e => `<option value="${e}" ${p.elem === e ? 'selected' : ''}>${ELN[e]}</option>`).join('')}</select></label>` : ''}</div>
       ${p.source === 'paranormal' ? `<label class="chk small"><input type="checkbox" data-pbind="${p.uid}.transcend" ${p.transcend ? 'checked' : ''}> Obtido por Transcender (sem a SAN daquele NEX)</label>` : ''}
       ${!p.ref ? `<div class="grid g2"><label class="f">Nome<input type="text" data-pbind="${p.uid}.custom.name" value="${esc((p.custom || {}).name || '')}"></label><label class="f">Requisitos<input type="text" data-pbind="${p.uid}.custom.req" value="${esc((p.custom || {}).req || '')}"></label></div><label class="f">Descrição<textarea data-pbind="${p.uid}.custom.desc">${esc((p.custom || {}).desc || '')}</textarea></label>` : ''}
       <label class="f">Texto do livro / observações<textarea data-pbind="${p.uid}.notes" style="min-height:80px">${esc(p.notes || '')}</textarea></label>` : (p && p.notes ? sec('Observações', `<p>${esc(p.notes)}</p>`) : '');
+    App._bt = pi.def && pi.def.id && pi.def.book !== 'homebrew' ? ['power:' + pi.def.id, pi.def.book === 'sah' ? 'SaH' : 'LR'] : null;
     detailShell(pi.name + (p ? '' : ''), p ? (p.img || '') : '', p && !ro ? `data-act="img-power" data-u="${p.uid}"` : '', facts, sec('Descrição', `<p>${esc(pi.desc)}</p>`) + fx + edit,
       p && !ro ? `<button class="btn danger" data-act="del-power" data-u="${p.uid}">Remover</button><button class="btn" data-act="ed-power" data-u="${p.uid}">Editar</button>${p.cost !== '' && p.cost != null ? `<button class="btn primary" data-act="use-power" data-u="${p.uid}">Usar (${esc(p.cost)} PE)</button>` : ''}` : '');
   }
@@ -589,8 +610,13 @@
       <div id="rlist">${all.map(r => `<div class="acc" data-el="${esc(ritVariable(r) ? 'var' : (r.el || []).join(' '))}" data-c="${r.circ}"><div class="hd" data-act="det-catritual" data-id="${esc(r.id)}">${ritVariable(r) ? '' : `<img class="thumb" src="${IC.src(IC.defaultFor('ritual', r.el[0])).replace(/"/g, '%22')}" alt="">`}<div><div class="tt">${esc(r.name)}</div><div class="meta"><span class="chip el-${esc(r.el[0])}">${(r.el || []).map(e => ELN[e]).join('/')} ${r.circ}</span> ${esc(r.sum || '')}${d.maxCircle != null && r.circ > d.maxCircle ? ' <span style="color:var(--warn)">· acima do seu círculo</span>' : ''}</div></div><span style="margin-left:auto">${known.has(r.id) ? '<span class="tiny dim">já conhece</span>' : `<button class="addplus" data-act="pick-ritual" data-id="${esc(r.id)}" aria-label="Aprender ${esc(r.name)}">+</button>`}</span></div></div>`).join('')}</div>
       <p class="tiny muted">Ritual que não está no catálogo? Cadastre em Conteúdo → Rituais.</p></div>`, m => {
       const f = () => { const q = m.querySelector('#rq').value.toLowerCase(), e = m.querySelector('#re').value, c = m.querySelector('#rcirc').value; m.querySelectorAll('#rlist .acc').forEach(x => x.hidden = (q && !x.textContent.toLowerCase().includes(q)) || (e && !x.dataset.el.split(' ').includes(e)) || (c && x.dataset.c !== c)); };
-      ['#rq', '#rcirc'].forEach(s => m.querySelector(s).addEventListener('input', f));
-      m.querySelectorAll('[data-elf]').forEach(b => b.addEventListener('click', () => { m.querySelector('#re').value = b.dataset.elf; m.querySelectorAll('[data-elf]').forEach(x => x.classList.toggle('on', x === b)); f(); }));
+      const st = App.ritCat || {}; const save = () => { const mb = m.querySelector('.mb'); App.ritCat = { q: m.querySelector('#rq').value, e: m.querySelector('#re').value, c: m.querySelector('#rcirc').value, top: mb ? mb.scrollTop : 0 }; };
+      ['#rq', '#rcirc'].forEach(s => m.querySelector(s).addEventListener('input', () => { f(); save(); }));
+      m.querySelectorAll('[data-elf]').forEach(b => b.addEventListener('click', () => { m.querySelector('#re').value = b.dataset.elf; m.querySelectorAll('[data-elf]').forEach(x => x.classList.toggle('on', x === b)); f(); save(); }));
+      // reabrindo pelo "Voltar": mesma busca, filtros e posição
+      if (st.q != null) { m.querySelector('#rq').value = st.q || ''; m.querySelector('#rcirc').value = st.c || ''; m.querySelector('#re').value = st.e || ''; m.querySelectorAll('[data-elf]').forEach(x => x.classList.toggle('on', x.dataset.elf === (st.e || ''))); f(); const mb = m.querySelector('.mb'); if (mb) setTimeout(() => { mb.scrollTop = st.top || 0; }, 0); }
+      m.addEventListener('click', e => { if (e.target.closest('[data-act="det-catritual"]')) save(); }, true);
+      const mb0 = m.querySelector('.mb'); if (mb0) mb0.addEventListener('scroll', () => { if (App.ritCat) App.ritCat.top = mb0.scrollTop; });
     }, true);
   }
   function addPowerModal(g) {
@@ -598,7 +624,10 @@
     let list = App.list('powers', ch); if (typeMap[g]) list = list.filter(p => typeMap[g].includes(p.type)); if (g === 'homebrew') list = App.hb.powers || []; if (g === 'especial') list = [];
     App.modal(`<div class="mh"><h3>Adicionar poder</h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${IC.x}</button></div><div class="mb"><div class="row" style="margin-bottom:10px"><input type="search" id="pq" placeholder="Buscar" style="flex:1"><button class="btn sm outline" data-act="pick-power" data-id="" data-g="${g}">Criar personalizado</button></div>
       <div id="plist">${list.map(p => `<div class="acc"><div class="hd" data-act="det-catpower" data-id="${esc(p.id)}"><div><div class="tt">${esc(p.name)} <span class="tiny dim">${p.book === 'sah' ? 'SaH' : p.book === 'homebrew' ? 'homebrew' : 'LR'}</span></div><div class="meta">${p.req ? '<b>Req.:</b> <i>' + esc(p.req) + '</i> · ' : ''}${esc(p.desc)}</div></div><span style="margin-left:auto"><button class="addplus" data-act="pick-power" data-id="${esc(p.id)}" data-g="${g}" aria-label="Adicionar ${esc(p.name)}">+</button></span></div></div>`).join('') || '<div class="empty">Crie uma habilidade personalizada.</div>'}</div></div>`, m => {
-      m.querySelector('#pq').addEventListener('input', e => { const q = e.target.value.toLowerCase(); m.querySelectorAll('#plist .acc').forEach(c => c.hidden = !c.textContent.toLowerCase().includes(q)); });
+      App._lastPowerGroup = g; const pst = (App.powCat && App.powCat.g === g) ? App.powCat : { g, q: '', top: 0 }; App.powCat = pst;
+      const pf = () => { const q = m.querySelector('#pq').value.toLowerCase(); m.querySelectorAll('#plist .acc').forEach(c => c.hidden = !c.textContent.toLowerCase().includes(q)); };
+      m.querySelector('#pq').addEventListener('input', e => { pst.q = e.target.value; pf(); });
+      if (pst.q) { m.querySelector('#pq').value = pst.q; pf(); } const mb = m.querySelector('.mb'); if (mb) { setTimeout(() => { mb.scrollTop = pst.top || 0; }, 0); mb.addEventListener('scroll', () => { pst.top = mb.scrollTop; }); }
     }, true);
   }
   // seletor de imagem
@@ -697,19 +726,15 @@
     'attr': withChar((ch, el) => { const a = el.dataset.a; ch.attrs[a] = Math.max(0, Math.min(9, ch.attrs[a] + Number(el.dataset.d))); save(ch); App.render(); }),
     'roll-attr': withChar((ch, el) => { const a = el.dataset.a; const d = App.compute(ch); const dice = ch.attrs[a] + (d.curses.attrTest[a] || 0) + (d.cond.dice.all || 0) + Math.min(0, d.cond.dice.attr[a] || 0); App.rollTest({ label: `Teste de ${R.ATTR_NAMES[a]}`, kind: 'atributo', dice, bonus: 0, cid: ch.id, charName: ch.ident.name }); }),
     'roll-skill': withChar((ch, el) => skillRollModal(ch, el.dataset.s)),
-    'rit-tog': (el) => { const k = el.dataset.k; const S = App.ritOpen; const d = App.compute(App.currentChar()); const known = (App.currentChar().rituals || []).map(r => R.ritualDef(r, D, App.hb) || r.custom || {});
-      // materializa o estado padrão (aberto quando há rituais) antes da primeira troca
-      if (!S.has('init')) { S.add('init'); R.ELEMENTS.forEach(e => { if (known.some(x => !App.ritVariable(x) && x.el[0] === e)) S.add('el:' + e); }); if (known.some(x => App.ritVariable(x))) S.add('el:var'); }
-      if (k.startsWith('c:')) { const has = S.has(k) || (!S.has('x' + k) && known.some(x => !App.ritVariable(x) && x.el[0] === k.split(':')[1] && Number(x.circ) === Number(k.split(':')[2]))); if (has) { S.delete(k); S.add('x' + k); } else { S.add(k); S.delete('x' + k); } }
-      else { if (S.has(k)) S.delete(k); else S.add(k); }
-      App.render(); },
+    'rit-tog': (el) => { const k = el.dataset.k; const C = App.ritClosed; if (C.has(k)) C.delete(k); else C.add(k); App.render(); },
+    'cond-auto': withChar((ch) => { ch.settings = ch.settings || {}; ch.settings.condAuto = ch.settings.condAuto === false ? true : false; save(ch); App.render(); App.toast(`Automatização de condições ${ch.settings.condAuto === false ? 'desligada' : 'ligada'}.`); }),
     'hab-locked': () => { App.showLockedAbil = !App.showLockedAbil; App.render(); },
     'hab-add': () => { const opts = POWER_GROUPS.filter(([g]) => !['origem', 'variavel'].includes(g)); App.modal(`<div class="mh"><h3>Adicionar habilidade</h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${IC.x}</button></div><div class="mb"><p class="small muted" style="margin-top:0">Escolha o tipo para abrir a biblioteca.</p><div class="pickgrid">${opts.map(([g, t]) => `<button class="pickbtn" data-act="add-power" data-g="${g}"><b>${esc(t)}</b></button>`).join('')}</div></div>`, null, true); },
     'hab-new': withChar((ch) => { const opts = POWER_GROUPS.filter(([g]) => !['origem', 'variavel'].includes(g)); App.ask('Nova habilidade personalizada', [{ id: 'g', label: 'Categoria', type: 'select', value: 'especial', options: opts.map(([g, t]) => [g, t]) }], v => App.newCustomPower(ch, v.g), 'Criar'); }),
     'res-temp': withChar((ch, el) => { const k = el.dataset.k; const d = App.compute(ch); const r = d[k]; const names = { pv: 'PV', pe: 'PE', san: 'SAN', pd: 'PD' };
       App.ask(`Pontos temporários de ${names[k]}`, [{ id: 'n', label: `Quantidade (atual ${r.cur}/${r.max}${r.temp ? ', temporários ' + r.temp : ''})`, type: 'number', value: '' },
-        { id: 'mode', label: 'Se já houver temporários', type: 'select', value: 'maior', options: [['maior', 'Ficar com o maior valor (efeitos diferentes)'], ['somar', 'Somar (o efeito diz que é cumulativo)']] }],
-        v => { const n = Math.max(0, Math.floor(Number(v.n) || 0)); if (!n) return; ch.temp = ch.temp || {}; const cur = Number(ch.temp[k]) || 0; ch.temp[k] = v.mode === 'somar' ? cur + n : Math.max(cur, n); save(ch); App.render(); App.toast(`${names[k]} temporários: ${ch.temp[k]}. São gastos antes dos pontos normais e somem no fim da cena.`, 4000); }, 'Adicionar'); }),
+        { id: 'mode', label: 'Se já houver temporários', type: 'select', value: 'maior', options: [['maior', 'Ficar com o maior valor (efeitos diferentes)'], ['somar', 'Somar (o efeito diz que é cumulativo)']].concat(r.temp ? [['zerar', `Remover os ${r.temp} temporários (efeito encerrado)`]] : []) }],
+        v => { if (v.mode === 'zerar') { ch.temp = ch.temp || {}; ch.temp[k] = 0; save(ch); App.render(); return App.toast(`${names[k]} temporários removidos.`); } const n = Math.max(0, Math.floor(Number(v.n) || 0)); if (!n) return; ch.temp = ch.temp || {}; const cur = Number(ch.temp[k]) || 0; ch.temp[k] = v.mode === 'somar' ? cur + n : Math.max(cur, n); save(ch); App.render(); App.toast(`${names[k]} temporários: ${ch.temp[k]}. São gastos antes dos pontos normais e somem no fim da cena.`, 4000); }, 'Adicionar'); }),
     'res-temp-clear': withChar((ch, el) => { ch.temp = ch.temp || {}; ch.temp[el.dataset.k] = 0; save(ch); App.render(); }),
     'map-none': () => App.toast('O mapa da campanha ainda não foi disponibilizado pelo mestre.', 3500),
     'det-skill': (el) => App.skillInfo(el.dataset.s, App.route === 'wizard' && App.wiz ? App.wiz.ch : App.currentChar(), App.route === 'wizard' || !!App.params.ext),
@@ -726,23 +751,25 @@
     'det-pelimit': withChar((ch) => { const d = App.compute(ch); detailShell('Limite de PE por turno', null, '', [fact('Limite', d.peLimit, true), fact('Para DT', d.peLimitDT), fact('Para rituais', d.ritualPeLimit)].join(''), sec('Regra', `<p class="small">Máximo de PE gastos por turno (LR Tabela 1.2). Sempre é possível usar pelo menos uma habilidade em seu custo mínimo. ${d.mundane ? 'NEX 0% não consta na tabela; a plataforma usa 1.' : ''}</p>`)); }, true),
     'det-origin': withChar((ch) => { const d = App.compute(ch); const o = d.origin; const ro = !!App.params.ext;
       const list = App.list('origins', ch);
-      detailShell(o ? o.name : 'Origem', null, '', o ? [fact('Perícias', (o.skills || []).map(s => (D.skills.find(k => k.id === s) || { name: s }).name).join(', ') || 'à escolha', true), fact('Poder', o.power, true), fact('Fonte', o.book === 'sah' ? 'Sobrevivendo ao Horror' : o.book === 'homebrew' ? 'Homebrew' : 'Livro de Regras')].join('') : '',
+      detailShell(o ? o.name : 'Origem', null, '', o ? [fact('Perícias', (o.skills || []).map(s => (D.skills.find(k => k.id === s) || { name: s }).name).join(', ') || 'à escolha', true), fact('Poder', o.power, true), fact('Fonte', o.book === 'sah' ? 'Sobrevivendo ao Horror' : o.book === 'homebrew' ? 'Homebrew' : 'LR')].join('') : '',
         (o ? sec('Poder de origem', `<p>${esc(o.desc)}</p>`) : '') + (!ro ? sec('Trocar origem', `<select id="pickOrigin"><option value="">—</option>${list.map(x => `<option value="${esc(x.id)}" ${x.id === ch.originId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select><p class="tiny muted">Trocar a origem atualiza o poder de origem; marque as perícias novas na coluna de perícias.</p>`) : ''));
       const sel = document.getElementById('pickOrigin'); if (sel) sel.addEventListener('change', () => { ch.originId = sel.value; const no = R.getOrigin(ch, D, App.hb); ch.powers = ch.powers.filter(p => p.source !== 'origem'); if (no) ch.powers.unshift({ uid: R.uid(), source: 'origem', custom: { name: no.power, desc: no.desc, req: no.req || '' }, auto: true }); save(ch); App.closeModal(); App.render(); }); }, true),
     'det-class': withChar((ch) => { const d = App.compute(ch); const c = d.cls; const ro = !!App.params.ext;
-      detailShell(c ? c.name : 'Classe', null, '', c ? [fact('PV', `${c.pv0}+VIG${c.mundane ? '' : c.survivor ? ' (+' + c.pvN + '/estágio)' : ` (+${c.pvN}+VIG/NEX)`}`, true), fact('PE', `${c.pe0}+PRE${c.mundane ? '' : ' (+' + c.peN + (c.survivor ? '/estágio)' : '+PRE/NEX)')}`, true), fact('SAN', `${c.san0}${c.mundane ? '' : ' (+' + c.sanN + ')'}`, true), fact('Perícias', c.skillsText || ''), fact('Proficiências', c.prof || '')].join('') : '',
+      App._bt = c && c.book !== 'homebrew' ? ['class:' + c.id, c.book === 'sah' ? 'SaH' : 'LR'] : null; detailShell(c ? c.name : 'Classe', null, '', c ? [fact('PV', `${c.pv0}+VIG${c.mundane ? '' : c.survivor ? ' (+' + c.pvN + '/estágio)' : ` (+${c.pvN}+VIG/NEX)`}`, true), fact('PE', `${c.pe0}+PRE${c.mundane ? '' : ' (+' + c.peN + (c.survivor ? '/estágio)' : '+PRE/NEX)')}`, true), fact('SAN', `${c.san0}${c.mundane ? '' : ' (+' + c.sanN + ')'}`, true), fact('Perícias', c.skillsText || ''), fact('Proficiências', c.prof || '')].join('') : '',
         (c ? sec('Habilidades', d.progression.class.map(a => `<div class="ability ${a.unlocked ? 'on' : 'off'}"><b>${esc(a.name)}</b> <span class="tiny dim">${esc(a.label)}</span><div class="small muted">${esc(a.desc)}</div></div>`).join('')) : '')
         + (!ro ? sec('Classe e trilha', `<div class="grid g2"><select id="pickClass">${App.classList(ch).map(x => `<option value="${esc(x.id)}" ${x.id === ch.classId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select><select id="pickTrail"><option value="">— trilha —</option>${App.list('trails', ch).filter(t => t.cls === ch.classId).map(t => `<option value="${esc(t.id)}" ${t.id === ch.trailId ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>`) : ''));
       const pc = document.getElementById('pickClass'), pt = document.getElementById('pickTrail');
       if (pc) pc.addEventListener('change', () => { ch.classId = pc.value; const nc = R.getClass(ch, D, App.hb); if (nc && nc.mundane) ch.nex = 0; else if (nc && nc.survivor) { ch.nex = 0; ch.stage = ch.stage || 1; } else if (!ch.nex) ch.nex = 5; const t = R.getTrail(ch, D, App.hb); if (t && t.cls !== ch.classId) ch.trailId = ''; save(ch); App.closeModal(); App.render(); });
       if (pt) pt.addEventListener('change', () => { ch.trailId = pt.value; save(ch); App.closeModal(); App.render(); }); }, true),
-    'det-ability': withChar((ch, el) => { const d = App.compute(ch); const a = (el.dataset.src === 'trail' ? d.progression.trail : d.progression.class)[Number(el.dataset.i)]; if (!a) return; const ov = App.abilityOv(ch, el.dataset.src, a) || {}; const ro = !!App.params.ext; detailShell(ov.name || a.name, null, '', [fact('Fonte', el.dataset.src === 'trail' ? 'Trilha ' + (d.trail ? d.trail.name : '') : 'Classe ' + (d.cls ? d.cls.name : ''), true), fact('Liberada em', a.label, true), fact('Situação', a.unlocked ? 'Liberada' : 'Bloqueada')].join(''), sec('Descrição', `<p style="white-space:pre-wrap">${esc(ov.desc || a.desc)}</p>`) + (ov.name || ov.desc ? `<p class="tiny" style="color:var(--acc2)">Texto editado nesta ficha.</p>` : '') + (a.fx && Object.keys(a.fx).length ? `<p class="small muted">Aplicado automaticamente: ${esc(JSON.stringify(a.fx))}</p>` : ''), !ro ? `<button class="btn primary" data-act="ed-ability" data-src="${el.dataset.src}" data-i="${el.dataset.i}">Editar</button>` : ''); }, true),
+    'det-ability': withChar((ch, el) => { const d = App.compute(ch); const a = (el.dataset.src === 'trail' ? d.progression.trail : d.progression.class)[Number(el.dataset.i)]; if (!a) return; const ov = App.abilityOv(ch, el.dataset.src, a) || {}; const ro = !!App.params.ext; App._bt = ['abil:' + el.dataset.src + ':' + a.name, '']; detailShell(ov.name || a.name, null, '', [fact('Fonte', el.dataset.src === 'trail' ? 'Trilha ' + (d.trail ? d.trail.name : '') : 'Classe ' + (d.cls ? d.cls.name : ''), true), fact('Liberada em', a.label, true), fact('Situação', a.unlocked ? 'Liberada' : 'Bloqueada')].join(''), sec('Descrição', `<p style="white-space:pre-wrap">${esc(ov.desc || a.desc)}</p>`) + (ov.name || ov.desc ? `<p class="tiny" style="color:var(--acc2)">Texto editado nesta ficha.</p>` : '') + (a.fx && Object.keys(a.fx).length ? `<p class="small muted">Aplicado automaticamente: ${esc(JSON.stringify(a.fx))}</p>` : ''), !ro ? `<button class="btn primary" data-act="ed-ability" data-src="${el.dataset.src}" data-i="${el.dataset.i}">Editar</button>` : ''); }, true),
     'det-power': withChar((ch, el) => { const p = ch.powers.find(x => x.uid === el.dataset.u); if (p) powerDetail(ch, p, null, !!App.params.ext); }, true),
-    'det-catpower': (el) => { const p = App.list('powers', App.currentChar()).concat(App.hb.powers || []).find(x => x.id === el.dataset.id); if (p) powerDetail(App.currentChar(), null, p, true); },
+    'det-catpower': (el) => { const p = App.list('powers', App.currentChar()).concat(App.hb.powers || []).find(x => x.id === el.dataset.id); if (p) { const g = App._lastPowerGroup; powerDetail(App.currentChar(), null, p, true); App._modalBack = () => addPowerModal(g); } },
     'det-ritual': withChar((ch, el) => { const r = ch.rituals.find(x => x.uid === el.dataset.u); if (!r) return; ritualDetail(ch, r, R.ritualDef(r, D, App.hb) || r.custom || {}, App.compute(ch), !!App.params.ext); }, true),
-    'det-catritual': (el) => { const ch = App.currentChar(); const def = App.list('rituals', ch).find(r => r.id === el.dataset.id); if (def) ritualDetail(ch, null, def, App.compute(ch), true); },
+    'det-catritual': (el) => { const ch = App.currentChar(); const def = App.list('rituals', ch).find(r => r.id === el.dataset.id); if (def) { ritualDetail(ch, null, def, App.compute(ch), true); App._modalBack = () => addRitualModal(); } },
+    // Voltar: retorna ao catálogo de onde a janela veio; vindo da ficha, só fecha (a lista e a posição continuam iguais)
+    'modal-back': () => { const fn = App._modalBack; App._modalBack = null; if (fn) fn(); else App.closeModal(); },
     'det-item': withChar((ch, el) => { const it = ch.inventory.find(i => i.uid === el.dataset.u); if (it) itemDetail(ch, it, App.compute(ch), !!App.params.ext); }, true),
-    'det-cond': (el) => { const ch = App.currentChar(); const c = (ch.conditions || []).find(x => x.uid === el.dataset.u) || {}; const def = condDef(el.dataset.id) || {}; detailShell(c.name || def.name || 'Condição', null, '', [fact('Tipo', def.kind || '—', true), fact('Duração', c.duration || (c.rounds ? c.rounds + ' rodada(s)' : 'até o fim da cena')), fact('Situação', c.active !== false ? 'Ativa' : 'Encerrada', true)].join(''), sec('Efeitos', `<p>${esc(c.desc || def.desc || '')}</p>`) + `<p class="tiny dim">Livro de Regras p.310. Condições iguais não se acumulam.</p>`); },
+    'det-cond': (el) => { const ch = App.currentChar(); const c = (ch.conditions || []).find(x => x.uid === el.dataset.u) || {}; const def = condDef(el.dataset.id) || {}; App._bt = def && def.id && !String(def.id).startsWith('custom_') ? ['cond:' + def.id, 'LR p.310'] : null; detailShell(c.name || def.name || 'Condição', null, '', [fact('Tipo', def.kind || '—', true), fact('Duração', c.duration || (c.rounds ? c.rounds + ' rodada(s)' : 'até o fim da cena')), fact('Situação', c.active !== false ? 'Ativa' : 'Encerrada', true)].join(''), sec('Efeitos', `<p>${esc(c.desc || def.desc || '')}</p>`) + `<p class="tiny dim">LR p.310. Condições iguais não se acumulam.</p>`); },
     'add-power': (el) => addPowerModal(el.dataset.g),
     'pick-power': withChar((ch, el) => { const g = el.dataset.g, id = el.dataset.id; const def = id ? App.list('powers', ch).concat(App.hb.powers || []).find(p => p.id === id) : null;
       const p = { uid: R.uid(), ref: id || null, source: g, nex: ch.nex, custom: id ? null : { name: 'Nova habilidade', desc: '', req: '' } };
@@ -754,7 +781,7 @@
       R.applyResource(ch, d, key, -cost); save(ch); App.closeModal();
       App.publishRoll({ type: 'roll', kind: 'habilidade', label: `Usou ${powerInfo(p).name}`, charName: ch.ident.name, cid: ch.id, mode: 'expr', groups: [], mod: 0, mult: 1, total: `−${cost} ${resLabel[key]}` }, ch.id); App.render(); }),
     'add-ritual': () => addRitualModal(),
-    'pick-ritual': withChar((ch, el) => { const def = App.list('rituals', ch).find(r => r.id === el.dataset.id); ch.rituals.push({ uid: R.uid(), ref: def.id, el: def.el[0] }); if (App.ritOpen.has('init')) { if (ritVariable(def)) App.ritOpen.add('el:var'); else { App.ritOpen.add('el:' + def.el[0]); App.ritOpen.delete(`xc:${def.el[0]}:${def.circ}`); } } App.closeModal(); save(ch); App.render(); App.toast(`${def.name} aprendido.`); }),
+    'pick-ritual': withChar((ch, el) => { const def = App.list('rituals', ch).find(r => r.id === el.dataset.id); ch.rituals.push(ritVariable(def) ? { uid: R.uid(), ref: def.id } : { uid: R.uid(), ref: def.id, el: def.el[0] }); if (App.ritOpen.has('init')) { if (ritVariable(def)) App.ritOpen.add('el:var'); else { App.ritOpen.add('el:' + def.el[0]); App.ritOpen.delete(`xc:${def.el[0]}:${def.circ}`); } } App.closeModal(); save(ch); App.render(); App.toast(`${def.name} aprendido.`); }),
     'del-ritual': withChar((ch, el) => { ch.rituals = ch.rituals.filter(r => r.uid !== el.dataset.u); App.closeModal(); save(ch); App.render(); }),
     'cast': (el) => castModal(el.dataset.u),
     'ritual-dmg': withChar((ch, el) => { const r = ch.rituals.find(x => x.uid === el.dataset.u); const def = R.ritualDef(r, D, App.hb) || r.custom; App.rollExpr({ expr: def.dmg.dice, label: def.name, kind: 'dano', cid: ch.id, charName: ch.ident.name }); }),

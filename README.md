@@ -1,4 +1,3 @@
-[README.md](https://github.com/user-attachments/files/35687441/README.md)
 # Ordem Paranormal — Fichas e Mesa Online
 
 Plataforma web para jogar **Ordem Paranormal RPG** em grupo: fichas com cálculo automático (Livro de Regras v1.2 + Sobrevivendo ao Horror), rolador de dados, campanhas em tempo real, combate compartilhado, chat, conteúdo homebrew e administração.

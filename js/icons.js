@@ -60,7 +60,7 @@
       img.onerror = () => rej(new Error('Imagem inválida')); img.src = url;
     });
     try {
-      const assets = window.claude && await window.claude.use('assets');
+      const assets = (window.OP_STORE && window.OP_STORE.assets) ? await window.OP_STORE.assets() : (window.claude && await window.claude.use('assets'));
       if (assets) { const r = await assets.upload(blob.b); if (r && r.id) return { ref: '/_blob/' + r.id, online: true }; }
     } catch (e) { console.warn('assets', e); }
     // fallback: miniatura embutida

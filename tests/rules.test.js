@@ -156,4 +156,8 @@ t('Pontos temporários são gastos primeiro e não alteram o máximo', () => {
   const c = mk('combatente', { VIG: 2 }); const d0 = R.compute(c, D); c.cur.pv = d0.pv.max; c.temp.pv = 5;
   R.applyResource(c, R.compute(c, D), 'pv', -7); const d = R.compute(c, D); assert.strictEqual(c.temp.pv, 0); assert.strictEqual(d.pv.cur, d0.pv.max - 2); assert.strictEqual(d.pv.max, d0.pv.max);
 });
+t('Automatização de condições desligada: condição listada, sem efeito nos cálculos', () => {
+  const c = mk('combatente', { AGI: 2 }); const d0 = R.compute(c, D).defesa; c.conditions.push({ uid: 'x', id: 'desprevenido', active: true });
+  assert.strictEqual(R.compute(c, D).defesa, d0 - 5); c.settings.condAuto = false; const d = R.compute(c, D); assert.strictEqual(d.defesa, d0); assert.ok(d.cond.ids.includes('desprevenido'));
+});
 console.log(`\n${n} testes passaram.`);

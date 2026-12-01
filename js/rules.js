@@ -126,7 +126,9 @@
     for (const a of auto) if (!ids.includes(a)) { ids.push(a); const cd = findById(D.conditions, a); if (cd && cd.fx && cd.fx.implies) cd.fx.implies.forEach(x => { if (!ids.includes(x)) ids.push(x); }); }
     let def = 0; const dice = { all: 0, atk: 0, melee: 0, attr: {}, skill: {} };
     let desloc0 = false, deslocHalf = false, peCost = 0;
-    for (const id of ids) {
+    // Automatização desligada na ficha: as condições continuam listadas, mas nenhum efeito entra nos cálculos.
+    const automate = !(c.settings && c.settings.condAuto === false);
+    if (automate) for (const id of ids) {
       const cd = findById(D.conditions, id); if (!cd) continue; const f = cd.fx || {};
       if (f.defesa) def = Math.min(def, f.defesa); // efeitos iguais não acumulam: aplica o mais severo (LR p.313)
       if (f.dice) dice.all = Math.min(dice.all, f.dice);
@@ -136,7 +138,7 @@
       for (const [s, v] of Object.entries(f.skillDice || {})) dice.skill[s] = Math.min(dice.skill[s] || 0, v);
       if (f.desloc0) desloc0 = true; if (f.deslocHalf) deslocHalf = true; if (f.peCost) peCost = Math.max(peCost, f.peCost);
     }
-    return { ids, auto, def, dice, desloc0, deslocHalf, peCost };
+    return { ids, auto, def, dice, desloc0, deslocHalf, peCost, automate };
   }
 
   // ---------- Cálculo principal ----------
