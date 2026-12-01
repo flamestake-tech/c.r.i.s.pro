@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C.R.I.S. PRO — Fichas e Mesa de Ordem Paranormal</title>
+<meta name="theme-color" content="#030604">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Roboto+Condensed:wght@400;700&family=Special+Elite&family=Cinzel:wght@600;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top" id="top"></header>
+<main id="main"><div class="empty">Abrindo os arquivos da Ordem…</div></main>
+<button class="dicefab" data-act="tray-toggle" aria-label="Abrir rolador de dados" title="Rolar dados">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l9 5.2v9.6L12 22l-9-5.2V7.2z"/><path d="M12 2v6M3 7.2l9 .8 9-.8M12 8l-5.5 9h11z"/></svg>
+</button>
+<aside class="tray" id="tray" hidden aria-label="Rolador de dados"></aside>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="js/data.js"></script>
+<script src="js/descricoes.js"></script>
+<script src="js/compendio.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/dice.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app-core.js"></script>
+<script src="js/sheet.js"></script>
+<script src="js/campaign.js"></script>
+<script src="js/support.js"></script>
+<script src="js/freeroll.js"></script>
+<script src="js/edit.js"></script>
+<script>{ try { window.App.boot(); } catch (e) { document.getElementById('main').textContent = 'Erro ao iniciar: ' + e.message; } }</script>
+</body>
+</html>
