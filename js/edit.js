@@ -212,7 +212,7 @@
     App.hbForm(isCurse ? 'curses' : 'wmods', { on }, false, (saved) => { if (!saved) return; if (isCurse) { it.curses = (it.curses || []).concat(saved.id); } else { it.mods = (it.mods || []).concat(saved.id); } save(ch); App.render(); });
   };
 
-  const withChar = (fn) => (el) => { const ch = App.currentChar(); if (!ch || App.params.ext) return; fn(ch, el); };
+  const withChar = (fn) => (el) => { const ch = App.currentChar(); if (!ch || (App.isRO ? App.isRO() : App.params.ext)) return; fn(ch, el); };
   Object.assign(App.actions, {
     'ed-ritual': withChar((ch, el) => App.editRitual(ch, el.dataset.u)),
     'ed-power': withChar((ch, el) => App.editPower(ch, el.dataset.u)),

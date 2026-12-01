@@ -105,14 +105,14 @@
     if (!c) return `<div class="empty">Carregando a mesa… (se demorar, a campanha pode ter sido excluída)</div><div class="row" style="margin-top:10px"><button class="btn" data-act="go" data-r="camps">Voltar</button></div>`;
     if (!isGM && (c.banned || []).includes(Store.S.uid)) return `<div class="note err">Você foi removido desta campanha pelo mestre.</div>`;
     const me = myRoster(); const myCid = me && me.cid; const myChar = myCid && App.chars.get(myCid);
-    App.params.id = myCid; App.params.embedded = true;
-    const tabs = [['mesa', 'Mesa'], ['ficha', 'Minha ficha']];
-    if (!['mesa', 'ficha'].includes(cv.tab)) cv.tab = 'mesa';
+    delete App.params.ext; delete App.params.extEdit; App.params.id = myCid; App.params.embedded = true;
+    const tabs = [['mesa', 'Mesa'], ['ficha', 'Minha ficha'], ['grupo', 'Fichas do grupo']];
+    if (!['mesa', 'ficha', 'grupo'].includes(cv.tab)) cv.tab = 'mesa';
     return `<div class="ph"><div><span class="label">${isGM ? 'VOCÊ É O MESTRE' : 'MESA DE ' + esc(playerName(gm).toUpperCase())}</span><h1>${esc(c.name)}</h1>${c.desc ? `<p class="muted small" style="margin-top:6px;max-width:70ch">${esc(c.desc)}</p>` : ''}</div>
       <div class="row">${isGM ? `<span class="tiny muted">Convite</span><span class="code">${esc(c.code)}</span><button class="btn sm" data-act="copy-code">Copiar</button>` : ''}${App.mapBtn ? App.mapBtn(cv.campId) : ''}<button class="btn sm ghost" data-act="go" data-r="camps">Campanhas</button></div></div>
       ${!isGM && !myChar ? `<div class="note warn" style="margin:12px 0">Escolha o personagem que vai usar nesta campanha: <select id="pickCampChar" style="width:240px;display:inline-block"><option value="">—</option>${[...App.chars.values()].map(ch => `<option value="${esc(ch.id)}" ${myCid === ch.id ? 'selected' : ''}>${esc(ch.ident.name || 'Sem nome')}</option>`).join('')}</select> ou <button class="btn sm" data-act="new-char">crie um novo</button></div>` : ''}
       <div class="tabs">${tabs.map(([k, v]) => `<button class="${cv.tab === k ? 'on' : ''}" data-act="ctab" data-t="${k}">${v}</button>`).join('')}<button data-act="apoio-open">Material de Apoio</button></div>
-      ${cv.tab === 'ficha' ? (myChar ? `<div class="row" style="margin-bottom:10px"><span class="small muted">Sua ficha — as rolagens vão direto para a mesa.</span><select id="pickCampChar" style="width:220px"><option value="">Trocar personagem…</option>${[...App.chars.values()].map(ch => `<option value="${esc(ch.id)}">${esc(ch.ident.name)}</option>`).join('')}</select></div>` + App.sheetView() : '<div class="empty">Nenhum personagem escolhido.</div>') : mesaView(c, false, myChar)}`;
+      ${cv.tab === 'grupo' && App.groupSheetsView ? App.groupSheetsView() : cv.tab === 'ficha' ? (myChar ? `<div class="row" style="margin-bottom:10px"><span class="small muted">Sua ficha — as rolagens vão direto para a mesa.</span><select id="pickCampChar" style="width:220px"><option value="">Trocar personagem…</option>${[...App.chars.values()].map(ch => `<option value="${esc(ch.id)}">${esc(ch.ident.name)}</option>`).join('')}</select></div>` + App.sheetView() : '<div class="empty">Nenhum personagem escolhido.</div>') : mesaView(c, false, myChar)}`;
   };
 
   // ---------- Sou o Mestre ----------
@@ -129,7 +129,7 @@
     if (gm !== Store.S.uid) return `<div class="note err">Só o mestre desta campanha acessa o Escudo.</div>`;
     const tabs = [['painel', 'Painel'], ['fichas', 'Fichas'], ['rolagens', 'Rolagens'], ['npcs', 'NPCs e criaturas'], ['notas', 'Notas privadas'], ['cfg', 'Campanha']];
     if (!tabs.some(t => t[0] === cv.stab)) cv.stab = 'painel';
-    delete App.params.ext; delete App.params.id;
+    delete App.params.ext; delete App.params.extEdit; delete App.params.id;
     let body = '';
     if (cv.stab === 'painel') body = `<div class="pcards" style="margin-bottom:16px">${partyCards(c)}</div><div class="table3">${mesaLog(c, true, null)}${combatPanel(c, true, null)}${hiddenTools()}</div>`;
     else if (cv.stab === 'fichas') body = fichasTab();
@@ -350,7 +350,7 @@
   }
   Object.assign(App.actions, {
     'cfg-save': () => { const raw = (document.getElementById('cfgMap') || {}).value || ''; if (raw.trim() && !safeUrl(raw)) return App.toast('Link do mapa inválido: use um endereço começando com https://'); return saveCamp(c => { c.name = document.getElementById('cfgName').value.trim() || c.name; c.desc = document.getElementById('cfgDesc').value; c.mapUrl = safeUrl(raw); }, 'atualizou a campanha').then(() => Store.setDoc(`idx/${cv.campId}`, { gm: cv.gm, name: cv.camp.name, code: cv.camp.code, createdAt: cv.camp.createdAt })); },
-    'cfg-code': async () => { const old = cv.camp.code; const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let code = ''; for (let i = 0; i < 6; i++) code += a[Math.floor(Math.random() * a.length)]; await Store.setDoc(`codes/${code}`, { gm: cv.gm, campId: cv.campId, createdAt: Date.now() }); Store.delDoc(`codes/${old}`).catch(() => {}); saveCamp(c => { c.code = code; }); },
+    'cfg-code': async () => { const old = cv.camp.code; const code = await Store.genCode(); await Store.setDoc(`codes/${code}`, { gm: cv.gm, campId: cv.campId, createdAt: Date.now() }); Store.delDoc(`codes/${old}`).catch(() => {}); saveCamp(c => { c.code = code; }); },
     'cfg-del': () => App.confirm('Excluir a campanha para todos? Fichas dos jogadores não são apagadas.', async () => { const c = cv.camp; App.leaveCamp(); await Store.deleteCampaign(c); App.toast('Campanha excluída.'); App.go('camps'); }, 'Excluir'),
   });
 

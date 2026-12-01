@@ -1,0 +1,100 @@
+rules_version = '2';
+// C.R.I.S. PRO — regras do Cloud Firestore.
+// Cole no Console do Firebase → Firestore Database → Regras → Publicar.
+// As permissões valem no SERVIDOR: esconder botões na interface não é a proteção.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function campDoc(c) { return /databases/$(db)/documents/campanhas/$(c); }
+    function campExists(c) { return exists(campDoc(c)); }
+    function isGm(c) { return signed() && campExists(c) && get(campDoc(c)).data.gmId == me(); }
+    function banned(c) { return me() in get(campDoc(c)).data.get('banned', []); }
+    function isMember(c) { return signed() && exists(/databases/$(db)/documents/campanhas/$(c)/membros/$(me())) && !banned(c); }
+    function inCamp(c) { return isGm(c) || isMember(c); }
+    function isAdmin() { return signed() && exists(/databases/$(db)/documents/admins/$(me())); }
+
+    // ---------- usuários ----------
+    match /usuarios/{u} {
+      allow read: if signed();                                   // nome e foto, para mostrar quem está na mesa
+      allow write: if signed() && me() == u;
+      match /privado/{d} { allow read, write: if signed() && me() == u; }   // notas, missões, NPCs, criaturas, combates, rolagens ocultas
+      match /campanhas/{c} { allow read, write: if signed() && me() == u; }
+      match /homebrew/{d} { allow read: if signed(); allow write: if signed() && me() == u; }
+    }
+
+    // ---------- fichas ----------
+    // ownerId = dono; campanhaId = campanha em que a ficha está sendo usada.
+    // Lê: o dono, o mestre e os jogadores dessa campanha. Edita: o dono, ou o mestre da campanha.
+    match /fichas/{f} {
+      function camp() { return resource.data.get('campanhaId', ''); }
+      allow get: if signed() && (resource.data.ownerId == me() || (camp() != '' && inCamp(camp())));
+      allow list: if signed() && resource.data.ownerId == me();          // "Minhas Fichas"
+      allow create: if signed() && request.resource.data.ownerId == me();
+      allow update: if signed() && request.resource.data.ownerId == resource.data.ownerId && (
+        resource.data.ownerId == me() ||
+        (camp() != '' && isGm(camp()) && request.resource.data.get('campanhaId', '') == camp())
+      );
+      allow delete: if signed() && resource.data.ownerId == me();
+    }
+
+    // ---------- campanhas ----------
+    match /campanhas/{c} {
+      allow get: if signed() && (resource.data.gmId == me() || isMember(c));
+      allow list: if signed() && resource.data.gmId == me();             // "campanhas que eu mestro"
+      allow create: if signed() && request.resource.data.gmId == me();
+      allow update: if signed() && resource.data.gmId == me() && request.resource.data.gmId == me();
+      allow delete: if signed() && resource.data.gmId == me();
+
+      match /membros/{u} {
+        allow read: if inCamp(c);
+        allow create, update: if signed() && me() == u && campExists(c) && !banned(c);
+        allow delete: if signed() && (me() == u || isGm(c));
+      }
+      // rolagens públicas (feed) e chat/atividade: cada um grava as próprias
+      match /rolagens/{r} {
+        allow read: if inCamp(c);
+        allow create: if inCamp(c) && request.resource.data.ownerId == me();
+        allow delete: if signed() && (resource.data.ownerId == me() || isGm(c));
+      }
+      match /eventos/{r} {
+        allow read: if inCamp(c);
+        allow create: if inCamp(c) && request.resource.data.ownerId == me();
+        allow delete: if signed() && (resource.data.ownerId == me() || isGm(c));
+      }
+      // documentos de missão compartilhados pelo mestre
+      match /documentos/{d} {
+        allow read: if inCamp(c);
+        allow write: if isGm(c);
+      }
+      // pedidos do mestre (dano/cura); a ficha do jogador aplica e apaga
+      match /pedidos/{d} {
+        allow read: if inCamp(c);
+        allow create: if isGm(c);
+        allow delete: if signed() && (isGm(c) || resource.data.get('target', '') == me());
+      }
+    }
+
+    // ---------- convites e índice ----------
+    match /codigos/{code} {
+      allow read: if signed();
+      allow create: if signed() && request.resource.data.gm == me();
+      allow update, delete: if signed() && resource.data.gm == me();
+    }
+    match /indice/{c} {
+      allow read: if signed();
+      allow create: if signed() && request.resource.data.gm == me();
+      allow update, delete: if signed() && resource.data.gm == me();
+    }
+
+    // ---------- conteúdo global e administração ----------
+    match /conteudo/{d} { allow read: if signed(); allow write: if isAdmin(); }
+    match /admins/{u} { allow read: if signed() && me() == u; }
+
+    // ---------- presença (quem está online) ----------
+    match /presenca/{sala}/p/{u} {
+      allow read: if signed();
+      allow write: if signed() && me() == u;
+    }
+  }
+}

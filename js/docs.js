@@ -41,7 +41,9 @@
     if (file.size > MAX) throw new Error('Arquivo acima de 20 MB.');
     if (!/^(application\/pdf|image\/(png|jpeg|webp|gif))$/.test(file.type)) throw new Error('Formato não aceito: use PDF ou imagem.');
     let assets = null; try { assets = App.getAssets ? await App.getAssets() : (window.claude && await window.claude.use('assets')); } catch (_) { }
-    if (assets) { const r = await (Store.S.backend === 'supabase' ? assets.upload(file, { private: true }) : assets.upload(file)); if (r && r.id) return { url: '/_blob/' + r.id, assetId: r.id, mime: r.contentType || file.type, size: r.sizeBytes || file.size, online: true }; }
+    const fbx = Store.S.backend === 'firebase'; // no Firebase sem Storage, os documentos ficam dentro da ficha (limite do Firestore: 1 MB por documento)
+    if (fbx && !/^image\//.test(file.type) && file.size > 300 * 1024) throw new Error('No Firebase sem Storage, documentos da ficha têm limite de 300 KB (imagens são reduzidas automaticamente).');
+    if (assets && !(fbx && /^image\//.test(file.type))) { const r = await (Store.S.backend === 'supabase' ? assets.upload(file, { private: true }) : assets.upload(file)); if (r && r.id) return { url: r.inline ? r.url : '/_blob/' + r.id, assetId: r.inline ? '' : r.id, mime: r.contentType || file.type, size: r.sizeBytes || file.size, online: true }; }
     // sem armazenamento online: imagens viram miniatura embutida; PDFs pequenos (até 150 KB) ficam embutidos
     if (/^image\//.test(file.type)) { const r = await IC.upload(file, 1200); return { url: r.ref, mime: r.ref.startsWith('data:') ? 'image/jpeg' : file.type, size: file.size, online: !!r.online }; }
     if (file.size <= 150 * 1024) { const url = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); }); return { url, mime: file.type, size: file.size, online: false }; }
@@ -101,11 +103,11 @@
   }
   const ctx = (el) => { const ch = App.currentChar(); return { ch, isPriv: el.dataset.p === '1', doc: ch && find(ch, el.dataset.u, el.dataset.p === '1') }; };
   Object.assign(App.actions, {
-    'doc-new': () => { const ch = App.currentChar(); if (ch && !App.params.ext) form(ch, null, true); },
+    'doc-new': () => { const ch = App.currentChar(); if (ch && !App.isRO()) form(ch, null, true); },
     'doc-view': (el) => { const { doc } = ctx(el); if (doc) viewer(doc); },
     'doc-dl': (el) => { const { doc } = ctx(el); if (doc) download(doc); },
-    'doc-edit': (el) => { const { ch, doc, isPriv } = ctx(el); if (doc && !App.params.ext) form(ch, doc, isPriv); },
-    'doc-del': (el) => { const { ch, doc, isPriv } = ctx(el); if (!doc || App.params.ext) return;
+    'doc-edit': (el) => { const { ch, doc, isPriv } = ctx(el); if (doc && !App.isRO()) form(ch, doc, isPriv); },
+    'doc-del': (el) => { const { ch, doc, isPriv } = ctx(el); if (!doc || App.isRO()) return;
       App.confirm(`Excluir "${doc.name}"? O arquivo também é apagado do armazenamento online.`, async () => {
         if (isPriv) { priv.items = priv.items.filter(x => x.uid !== doc.uid); await savePrivate(ch.id); } else { ch.docs = (ch.docs || []).filter(x => x.uid !== doc.uid); App.saveChar(ch); }
         if (doc.assetId) { try { const a = App.getAssets ? await App.getAssets() : await window.claude.use('assets'); if (a) await a.delete(doc.assetId); } catch (_) { } }

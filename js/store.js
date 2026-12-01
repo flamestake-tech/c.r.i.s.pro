@@ -60,12 +60,12 @@
     let db = null, user = null, room = null;
     try {
       if (g.OP_BACKEND && g.OP_BACKEND.enabled()) { // hospedagem própria (Supabase): mesmo formato de API
-        const b = await g.OP_BACKEND.connect(); db = b.db; user = b.user; room = b.room; S.assetsObj = b.assets; S.shareFileFn = b.shareFile; S.backend = 'supabase';
+        const b = await g.OP_BACKEND.connect(); db = b.db; user = b.user; room = b.room; S.assetsObj = b.assets; S.shareFileFn = b.shareFile; S.backend = b.name || 'supabase'; S.me = b.me || null; S.signOut = b.signOut || null;
       } else if (g.claude && typeof g.claude.use === 'function') {
         [db, user] = await Promise.race([Promise.all([g.claude.use('db'), g.claude.use('user')]), timer.then(() => [null, null])]);
         try { room = await Promise.race([g.claude.use('room'), sleep(4000).then(() => null)]); } catch (_) { room = null; }
       }
-    } catch (_) { db = null; }
+    } catch (e) { db = null; S.connErr = (e && e.message) || String(e); }
     if (db && user) {
       S.db = db; S.user = user; S.room = room;
       try { S.uid = await user.id(); } catch (_) { S.uid = null; }
@@ -75,7 +75,7 @@
       if (S.uid) { S.mode = 'cloud'; emit('mode', S.mode); return S; }
     }
     S.mode = 'local'; S.uid = 'local-user'; S.isOwner = true; S.canEdit = true; S.canWrite = true;
-    S.note = 'Banco de dados indisponível nesta visualização: os dados ficam somente neste navegador.';
+    S.note = S.connErr ? 'Não foi possível conectar ao banco (' + S.connErr + '). Os dados ficam somente neste navegador até a conexão voltar.' : 'Banco de dados indisponível nesta visualização: os dados ficam somente neste navegador.';
     emit('mode', S.mode);
     return S;
   }
@@ -136,6 +136,8 @@
     return { data: ch, name: ch.ident.name || 'Sem nome', classId: ch.classId || '', nex: ch.nex, stage: ch.stage, portrait: ch.ident.portrait || '', updatedAt: Date.now() };
   }
   const saveTimers = new Map();
+  // o mestre editando a ficha de um jogador (só onde o banco permite: Firebase)
+  function saveSheetOf(uid, ch) { ch.updatedAt = Date.now(); const path = sheetPath(uid, ch.id); clearTimeout(saveTimers.get(path)); emit('dirty', path); saveTimers.set(path, setTimeout(() => setDoc(path, sheetDoc(ch)), 700)); }
   function saveSheet(ch, immediate) {
     ch.updatedAt = Date.now(); ch.owner = ch.owner || S.uid;
     const path = sheetPath(S.uid, ch.id);
@@ -156,8 +158,14 @@
 
   // ---------- Campanhas ----------
   function code6() { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = new Uint32Array(6); crypto.getRandomValues(r); r.forEach(x => s += a[x % a.length]); return s; }
+  // código de convite: no Firebase, "MESA-1234" (e a campanha usa o próprio código como id); nos outros modos, 6 caracteres
+  async function genCode() {
+    if (S.backend !== 'firebase') return code6();
+    for (let i = 0; i < 25; i++) { const n = new Uint32Array(1); crypto.getRandomValues(n); const c = 'MESA-' + String(1000 + n[0] % 9000); const r = await getDoc(`codes/${c}`).catch(() => ({ exists: false })); if (!r.exists) return c; }
+    return 'MESA-' + code6().slice(0, 5);
+  }
   async function createCampaign(info) {
-    const campId = newId(); const code = code6();
+    const code = await genCode(); const campId = S.backend === 'firebase' ? code : newId();
     const doc = { id: campId, gm: S.uid, name: info.name || 'Campanha sem nome', desc: info.desc || '', code, createdAt: Date.now(),
       settings: { allowGmEdit: true, sah: true }, combat: { active: false, round: 1, turn: 0, list: [] }, npcs: [], activity: [], banned: [] };
     await setDoc(`gm/${S.uid}/camps/${campId}`, doc);
@@ -169,7 +177,7 @@
   const watchMyJoins = (cb) => watchCol(`pcs/${S.uid}/joins`, cb);
   const watchCampaign = (gm, campId, cb) => watchDoc(`gm/${gm}/camps/${campId}`, cb);
   const saveCampaign = (camp) => setDoc(`gm/${camp.gm}/camps/${camp.id}`, camp);
-  async function findByCode(code) { const r = await getDoc(`codes/${String(code || '').trim().toUpperCase()}`); return r.exists ? r.data : null; }
+  async function findByCode(code) { let c = String(code || '').trim().toUpperCase().replace(/\s+/g, ''); if (S.backend === 'firebase' && /^\d{4}$/.test(c)) c = 'MESA-' + c; if (/^MESA\d{4}$/.test(c)) c = 'MESA-' + c.slice(4); const r = await getDoc(`codes/${c}`); return r.exists ? r.data : null; }
   async function joinCampaign(gm, campId, cid) {
     await setDoc(`pcs/${S.uid}/joins/${campId}`, { gm, campId, cid: cid || '', joinedAt: Date.now() });
     await setDoc(`rost/${campId}/m/${S.uid}`, { uid: S.uid, cid: cid || '', joinedAt: Date.now() });
@@ -237,7 +245,7 @@
   async function shareFile(assetId, campId, on) { if (S.shareFileFn && assetId) return S.shareFileFn(assetId, campId, on); }
   g.OP_STORE = { S, init, assets, shareFile, on: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, newId,
     watchDoc, watchCol, getDoc, getCol, setDoc, delDoc,
-    saveSheet, watchMySheets, watchSheet, deleteSheet, sheetPath,
+    saveSheet, saveSheetOf, genCode, watchMySheets, watchSheet, deleteSheet, sheetPath,
     watchMyHomebrew, watchGlobalContent, saveHomebrew, deleteHomebrew,
     createCampaign, watchMyCampaignsGM, watchMyJoins, watchCampaign, saveCampaign, findByCode, joinCampaign, setRoster, leaveCampaign, watchRoster, deleteCampaign, watchIndex,
     postEvent, watchEvents, postHidden, watchHidden, postRequest, watchRequests, deleteRequest, names, joinPresence };

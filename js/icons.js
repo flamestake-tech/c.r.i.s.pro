@@ -61,7 +61,7 @@
     });
     try {
       const assets = (window.OP_STORE && window.OP_STORE.assets) ? await window.OP_STORE.assets() : (window.claude && await window.claude.use('assets'));
-      if (assets) { const r = await assets.upload(blob.b); if (r && r.id) return { ref: '/_blob/' + r.id, online: true }; }
+      if (assets) { const r = await assets.upload(blob.b); if (r && r.id) return { ref: r.inline ? r.url : '/_blob/' + r.id, online: true }; }
     } catch (e) { console.warn('assets', e); }
     // fallback: miniatura embutida
     const c = document.createElement('canvas'); const s = Math.min(1, 220 / Math.max(blob.c.width, blob.c.height)); c.width = Math.round(blob.c.width * s); c.height = Math.round(blob.c.height * s); c.getContext('2d').drawImage(blob.c, 0, 0, c.width, c.height);

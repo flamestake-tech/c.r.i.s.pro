@@ -18,6 +18,30 @@
 </button>
 <aside class="tray" id="tray" hidden aria-label="Rolador de dados"></aside>
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<!-- ===== Firebase (Authentication com Google + Cloud Firestore) — SDK modular pela CDN, sem build ===== -->
+<script>
+  window.FIREBASE_CONFIG = {
+    apiKey: "AIzaSyCK-MVd-A0mC2u6mQRmkJ8vdB77-UdqiWw",
+    authDomain: "crispro-c5107.firebaseapp.com",
+    databaseURL: "https://crispro-c5107-default-rtdb.firebaseio.com",
+    projectId: "crispro-c5107",
+    storageBucket: "crispro-c5107.firebasestorage.app",
+    messagingSenderId: "531777515399",
+    appId: "1:531777515399:web:82828fb40b766f3879ad22",
+    measurementId: "G-NEY6JMH6BP"
+  };
+  window.__fbReady = new Promise((res, rej) => { window.__fbResolve = res; window.__fbReject = rej; });
+  window.__fbReady.catch(() => {});
+</script>
+<script type="module">
+  if (!window.claude) {
+    const V = '10.14.1', B = `https://www.gstatic.com/firebasejs/${V}/`;
+    try {
+      const [app, auth, fs] = await Promise.all([import(B + 'firebase-app.js'), import(B + 'firebase-auth.js'), import(B + 'firebase-firestore.js')]);
+      window.__fbResolve(Object.assign({}, app, auth, fs));
+    } catch (e) { console.error('Firebase SDK', e); window.__fbReject(e); }
+  }
+</script>
 <script src="js/data.js"></script>
 <script src="js/descricoes.js"></script>
 <script src="js/compendio.js"></script>
@@ -26,6 +50,7 @@
 <script src="js/dice.js"></script>
 <script src="js/config.js"></script>
 <script src="js/backend-supabase.js"></script>
+<script src="js/backend-firebase.js"></script>
 <script src="js/store.js"></script>
 <script src="js/app-core.js"></script>
 <script src="js/sheet.js"></script>

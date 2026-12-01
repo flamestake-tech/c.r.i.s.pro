@@ -195,7 +195,7 @@
   };
 
   // ---------- navegação ----------
-  const ROUTES = { home: 'Agentes', camps: 'Campanhas', roll: 'Rolagem Livre', apoio: 'Material de Apoio', content: 'Conteúdo', admin: 'Admin' };
+  const ROUTES = { home: 'Minhas Fichas', camps: 'Campanhas', roll: 'Rolagem Livre', apoio: 'Material de Apoio', content: 'Conteúdo', admin: 'Admin' };
   App.go = function (route, params) {
     const inCamp = (r) => r === 'camp' || r === 'shield';
     if (inCamp(App.route) && !inCamp(route) && !(params && params.backTo) && App.leaveCamp) App.leaveCamp();
@@ -211,7 +211,7 @@
     const st = S.mode === 'cloud' ? (App.saveState === 'error' ? ['err', 'Erro ao salvar'] : App.saveState === 'dirty' ? ['warn', 'Salvando…'] : ['ok', 'Sincronizado na nuvem'])
       : S.mode === 'local' ? ['warn', 'Somente neste navegador'] : ['', 'Conectando…'];
     const top = $('#top');
-    const navHTML = `<button class="brand" data-act="go" data-r="home" aria-label="C.R.I.S. PRO — início"><img class="logo" src="img/logo.png" alt="C.R.I.S. PRO" width="640" height="205"></button><nav class="nav">${nav}</nav><div class="status"><button class="ibtn" title="Material de Apoio" data-act="apoio-open" aria-label="Material de Apoio">${window.OP_ICONS.book}</button><span id="saveSt" class="row" style="gap:6px"></span></div>`;
+    const navHTML = `<button class="brand" data-act="go" data-r="home" aria-label="C.R.I.S. PRO — início"><img class="logo" src="img/logo.png" alt="C.R.I.S. PRO" width="640" height="205"></button><nav class="nav">${nav}</nav><div class="status"><button class="ibtn" title="Material de Apoio" data-act="apoio-open" aria-label="Material de Apoio">${window.OP_ICONS.book}</button><span id="saveSt" class="row" style="gap:6px"></span>${S.me ? `<span class="uchip" title="${esc(S.me.name)}">${S.me.photo ? `<img src="${esc(S.me.photo)}" alt="" referrerpolicy="no-referrer">` : `<span class="uini">${esc((S.me.name || '?').charAt(0))}</span>`}<span class="unm">${esc(S.me.name)}</span></span><button class="btn sm ghost" data-act="sign-out">Sair</button>` : ''}</div>`;
     if (top._nav !== navHTML) { top.innerHTML = navHTML; top._nav = navHTML; }
     const ss = $('#saveSt'); ss.title = App.lastError || S.note || ''; ss.innerHTML = `<span class="dot ${st[0]}"></span><span class="lbl">${st[1]}</span>`;
   }

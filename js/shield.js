@@ -61,7 +61,7 @@
   async function uploadAny(file) {
     if (file.size > MAXF) throw new Error('Arquivo acima de 20 MB.');
     const a = await getAssets(); if (!a) throw new Error('Armazenamento online indisponível neste acesso.');
-    try { const r = await (Store.S.backend === 'supabase' ? a.upload(file, { private: true }) : a.upload(file)); if (r && r.id) return { url: '/_blob/' + r.id, assetId: r.id, mime: r.contentType || file.type || 'application/octet-stream', size: r.sizeBytes || file.size, fileName: file.name }; }
+    try { const r = await (Store.S.backend === 'supabase' ? a.upload(file, { private: true }) : a.upload(file)); if (r && r.id) return { url: r.inline ? r.url : '/_blob/' + r.id, assetId: r.inline ? '' : r.id, mime: r.contentType || file.type || 'application/octet-stream', size: r.sizeBytes || file.size, fileName: file.name }; }
     catch (e) { throw new Error(/type|format|content/i.test(String(e && e.message)) ? `Formato "${file.type || file.name.split('.').pop()}" não aceito por este armazenamento. Aceitos aqui: imagens, PDF, vídeo, áudio, texto, CSV, JSON e Markdown. Na hospedagem própria (Supabase) qualquer formato é aceito.` : (e.message || 'Falha no envio.')); }
     throw new Error('Falha no envio.');
   }
@@ -154,7 +154,7 @@
           const blob = await new Promise(r => out.toBlob(r, 'image/jpeg', 0.86));
           box.innerHTML = '<span class="tiny muted">Enviando capa…</span>';
           const a = await getAssets(); let ref = '';
-          try { if (a) { const r = await a.upload(new File([blob], 'capa.jpg', { type: 'image/jpeg' })); if (r && r.id) ref = '/_blob/' + r.id; } } catch (_) { }
+          try { if (a) { const r = await a.upload(new File([blob], 'capa.jpg', { type: 'image/jpeg' })); if (r && r.id && !r.inline) ref = '/_blob/' + r.id; } } catch (_) { }
           if (!ref) { const sm = document.createElement('canvas'); sm.width = 480; sm.height = 270; sm.getContext('2d').drawImage(out, 0, 0, 480, 270); ref = sm.toDataURL('image/jpeg', 0.72); }
           val = ref; show(); onChange(ref);
         });
@@ -254,7 +254,7 @@
   const join0 = App.actions['camp-join'];
   App.actions['camp-join'] = async function () { await join0.apply(this, arguments); if (App.route !== 'camps' && App.route !== 'gm') App.closeModal(); };
   // link de convite (#join=CODIGO)
-  const m0 = /^#join=([A-Za-z0-9]{4,10})$/.exec(location.hash || ''); if (m0) App.pendingJoin = m0[1].toUpperCase();
+  const m0 = /^#join=([A-Za-z0-9-]{4,12})$/.exec(location.hash || ''); if (m0) App.pendingJoin = m0[1].toUpperCase();
   const after0 = App.afterRender;
   App.afterRender = function () {
     if (after0) after0.apply(this, arguments);
@@ -270,7 +270,7 @@
     if (gm !== Store.S.uid) return `<div class="note err">Só o mestre desta campanha acessa o Escudo.</div>`;
     watchEnts(campId);
     if (!TABS.some(t => t[0] === cv.stab) && !['cfg', 'notas'].includes(cv.stab)) cv.stab = 'painel';
-    delete App.params.ext; delete App.params.id;
+    delete App.params.ext; delete App.params.extEdit; delete App.params.id;
     let body = '';
     try {
       if (cv.stab === 'painel') body = sh.mis && byId(sh.mis) ? missionView(byId(sh.mis)) : painelView(c);
@@ -285,7 +285,7 @@
     return `<div class="shhead ${cover ? 'hasc' : ''}" ${cover ? `style="--cv:url('${cover.replace(/'/g, '%27')}')"` : ''}><div><span class="label">Escudo do Mestre</span><h1>${esc(c.name)}</h1>${!sh.loaded ? '<span class="tiny muted">Carregando dados privados…</span>' : ''}</div>
       <div class="row"><button class="btn sm" data-act="cm-invite" data-id="${esc(c.id)}">Convidar</button>${App.campMapUrl(cv.campId) ? App.mapBtn(cv.campId) : ''}<button class="btn sm ghost" data-act="stab" data-t="notas">Notas gerais</button><button class="btn sm ghost" data-act="cm-edit" data-id="${esc(c.id)}">Editar</button><button class="btn sm ghost" data-act="stab" data-t="cfg">Configurações</button><button class="btn sm ghost" data-act="go" data-r="camps">Campanhas</button></div></div>
       <nav class="shnav" aria-label="Escudo">${TABS.map(([k, v]) => `<button class="${cv.stab === k ? 'on' : ''}" data-act="sh-tab" data-t="${k}">${v}</button>`).join('')}<button data-act="apoio-open" class="aux">Material de Apoio</button></nav>
-      ${body}${combatFloat(c)}`;
+      ${body}${combatFloat(c)}${rollFeed()}`;
   };
 
   // ---------- Painel / Missões ----------
@@ -435,21 +435,45 @@
   // ---------- Fichas ----------
   function fichasView() {
     const ms = cv.roster.filter(m => !(cv.camp.banned || []).includes(m.uid));
-    if (sh.fichaOpen && cv.selUid && cv.sheets.get(cv.selUid)) return `<div class="row" style="margin-bottom:10px"><button class="btn sm ghost" data-act="fi-back">← Fichas</button><span class="tiny muted">Somente leitura, em tempo real. Alterações do mestre passam por pedido ao jogador (“PV/PE/SAN…”).</span><button class="btn sm" data-act="gm-hit" data-u="${esc(cv.selUid)}">PV/PE/SAN…</button></div>` + X().fichasTab().replace(/^<div class="row" style="margin-bottom:12px">[\s\S]*?<\/span><\/div>/, '');
+    if (sh.fichaOpen && cv.selUid && cv.sheets.get(cv.selUid)) {
+      const canEdit = Store.S.backend === 'firebase' && ((cv.camp.settings || {}).allowGmEdit !== false); // o banco (firestore.rules) permite ao mestre gravar fichas da campanha
+      App.params.extEdit = canEdit && sh.gmEdit === cv.selUid;
+      const html = X().fichasTab().replace(/^<div class="row" style="margin-bottom:12px">[\s\S]*?<\/span><\/div>/, '');
+      return `<div class="row" style="margin-bottom:10px"><button class="btn sm ghost" data-act="fi-back">← Fichas</button><span class="tiny muted">${App.params.extEdit ? 'Editando como mestre: cada alteração vai direto para a ficha do jogador.' : 'Somente leitura, em tempo real.'}</span>${canEdit ? `<button class="btn sm ${App.params.extEdit ? 'primary' : ''}" data-act="fi-gmedit">${App.params.extEdit ? 'Concluir edição' : 'Editar como mestre'}</button>` : ''}<button class="btn sm" data-act="gm-hit" data-u="${esc(cv.selUid)}">PV/PE/SAN…</button></div>` + html;
+    }
     if (!ms.length) return '<div class="empty">Ninguém entrou ainda. Use “Convidar”.</div>';
     const bar = (k, r, col) => `<div class="mb"><span>${k}</span><div><i style="width:${pct(r.cur, r.max)}%;background:${col}"></i></div><span class="num">${r.cur}${r.temp ? `<b class="tmpv">+${r.temp}</b>` : ''}/${r.max}</span></div>`;
-    return `<div class="fcards">${ms.map(m => { const ch = cv.sheets.get(m.uid); const on = cv.peers.includes(m.uid); const pn = X().playerName(m.uid);
+    return sheetCards(ms, 'fi-open');
+  }
+  function sheetCards(ms, act) {
+    const bar = (k, r, col) => `<div class="mb"><span>${k}</span><div><i style="width:${pct(r.cur, r.max)}%;background:${col}"></i></div><span class="num">${r.cur}${r.temp ? `<b class="tmpv">+${r.temp}</b>` : ''}/${r.max}</span></div>`;
+    return `<div class="fcards">${ms.map(m => { const ch = (m.uid === Store.S.uid && m.cid && App.chars.get(m.cid)) || cv.sheets.get(m.uid); const on = cv.peers.includes(m.uid); const pn = X().playerName(m.uid);
       if (!ch) return `<div class="fcard empty-c"><b>${esc(pn)}</b><span class="tiny muted">sem personagem escolhido</span></div>`;
       const d = App.compute(ch);
-      return `<article class="fcard" data-act="fi-open" data-u="${esc(m.uid)}" tabindex="0" role="button"><div class="row" style="gap:10px;flex-wrap:nowrap">${App.portrait(ch)}<div class="grow"><b class="nm">${esc(ch.ident.name)}</b><div class="tiny muted"><span class="dot ${on ? 'ok' : ''}"></span> ${esc(pn)}</div>
+      return `<article class="fcard ${m.uid === Store.S.uid ? 'mine' : ''}" data-act="${act}" data-u="${esc(m.uid)}" tabindex="0" role="button"><div class="row" style="gap:10px;flex-wrap:nowrap">${App.portrait(ch)}<div class="grow"><b class="nm">${esc(ch.ident.name)}</b><div class="tiny muted"><span class="dot ${on ? 'ok' : ''}"></span> ${esc(pn)}</div>
         <div class="tiny">${esc(d.cls ? d.cls.name : '—')}${d.trail ? ' · ' + esc(d.trail.name) : ''} · <b>${d.survivor ? 'Estágio ' + d.stage : 'NEX ' + d.nex + '%'}</b></div></div></div>
         <div class="bars3">${bar('PV', d.pv, 'var(--vida)')}${d.semSan ? bar('PD', d.pd, 'var(--pd)') : bar('PE', d.pe, 'var(--esf)') + bar('SAN', d.san, 'var(--san)')}</div>
         ${d.cond.ids.length ? `<div class="row" style="gap:4px;margin-top:6px">${d.cond.ids.map(id => `<span class="chip on">${esc(condName(id))}</span>`).join('')}</div>` : '<div class="tiny dim" style="margin-top:6px">Sem condições</div>'}</article>`; }).join('')}</div>`;
   }
   Object.assign(App.actions, {
     'fi-open': (el, e) => { if (e && e.target.closest('button') && e.target.closest('button') !== el) return; cv.selUid = el.dataset.u; sh.fichaOpen = true; cv.stab = 'fichas'; App.render(); window.scrollTo(0, 0); },
-    'fi-back': () => { sh.fichaOpen = false; App.render(); },
+    'fi-back': () => { sh.fichaOpen = false; sh.gmEdit = null; App.render(); },
+    'fi-gmedit': () => { sh.gmEdit = sh.gmEdit === cv.selUid ? null : cv.selUid; App.render(); },
+    'grp-open': (el, e) => { if (el.dataset.u === Store.S.uid) { cv.tab = 'ficha'; App.render(); return; } sh.grpOpen = el.dataset.u; App.render(); window.scrollTo(0, 0); },
+    'grp-back': () => { sh.grpOpen = null; App.render(); },
+    'sign-out': () => App.confirm('Sair da sua conta neste dispositivo?', async () => { try { await Store.S.signOut(); } catch (_) { } location.reload(); }, 'Sair'),
+    'feed-tog': () => { sh.feedOpen = !sh.feedOpen; if (sh.feedOpen && App.trayOpen && App.actions['tray-close']) App.actions['tray-close'](); App.render(); },
   });
+  // ---------- Fichas do grupo (visão do jogador): todas as fichas da mesa, em tempo real, somente leitura ----------
+  App.groupSheetsView = function () {
+    const ms = cv.roster.filter(m => !(cv.camp.banned || []).includes(m.uid));
+    if (sh.grpOpen && cv.sheets.get(sh.grpOpen)) {
+      App.params.ext = cv.sheets.get(sh.grpOpen); App.params.extUid = sh.grpOpen; App.params.embedded = true; App.params.extEdit = false;
+      return `<div class="row" style="margin-bottom:10px"><button class="btn sm ghost" data-act="grp-back">← Fichas do grupo</button><span class="tiny muted">Ficha de ${esc(X().playerName(sh.grpOpen))} · somente leitura, atualiza em tempo real.</span></div>` + App.sheetView().replace(/<div class="note acc"[\s\S]*?<\/div>/, '');
+    }
+    if (!ms.length) return '<div class="empty">Ninguém na mesa ainda.</div>';
+    return sheetCards(ms, 'grp-open');
+  };
   // abrir ficha a partir do painel antigo (Mesa ao vivo) mantém funcionando
   const vs0 = App.actions['view-sheet'];
   App.actions['view-sheet'] = function (el, e) { if (App.route === 'shield') { cv.selUid = el.dataset.u; sh.fichaOpen = true; cv.stab = 'fichas'; App.render(); return; } return vs0 && vs0.apply(this, arguments); };
@@ -815,7 +839,8 @@
   // ---------- painel flutuante dos jogadores (somente leitura, sincronizado) ----------
   const cview0 = App.campView;
   App.campView = function () {
-    const html = cview0.apply(this, arguments); const c = cv.camp; if (!c || !c.combat || !c.combat.active || App.route !== 'camp' || cv.tab !== 'ficha') return html; // na aba Mesa o painel de combate já aparece na página
+    const html0 = cview0.apply(this, arguments); const c = cv.camp; if (App.route !== 'camp') return html0; const html = html0 + rollFeed();
+    if (!c || !c.combat || !c.combat.active || cv.tab === 'mesa') return html; // na aba Mesa o painel de combate já aparece na página
     const cb = c.combat; const myUid = Store.S.uid;
     const li = (cb.list || []).map((x, i) => { let res = '';
       if (x.kind === 'pc') { const ch = x.uid === myUid ? App.chars.get(x.cid) : cv.sheets.get(x.uid); if (ch) { const d = App.compute(ch); res = `<span class="fres"><b class="pv">PV ${d.pv.cur}/${d.pv.max}</b></span>`; } }
@@ -826,6 +851,25 @@
       <div class="fip-f"><button class="btn sm" data-act="my-init">Rolar minha iniciativa</button></div></aside>`;
   };
 
+  // ---------- Feed de rolagens da campanha (lateral, para todos, em tempo real) ----------
+  function rollFeed() {
+    if (!cv.camp || !X()) return '';
+    const ev = X().allEvents().filter(e => e.type === 'roll').sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 40);
+    const fresh = ev.filter(e => Date.now() - (e.ts || 0) < 15000).length;
+    if (!sh.feedOpen) return `<button class="feed-tab" data-act="feed-tog" aria-label="Abrir rolagens da campanha">Rolagens${fresh ? ` <b>${fresh}</b>` : ''}</button>`;
+    const who = (e) => e.charName || (e._uid === cv.gm ? 'Mestre' : X().playerName(e._uid));
+    const item = (e) => {
+      if (e.hiddenMark) return `<li class="fd hid"><div class="fd-h"><b>${esc(who(e) || 'Mestre')}</b><span>${fmtDT(e.ts, null, { day: undefined, month: undefined, year: undefined })}</span></div><div class="tiny muted">Rolagem oculta do mestre</div></li>`;
+      const dis = e.mode === 'test' && e.chosen === 1;
+      const dice = e.mode === 'test' ? (e.rolls || []).map(v => `<i class="${v === e.chosen ? 'u' : ''}">${v}</i>`).join('') : (e.groups || []).map(g => (g.rolls || []).map(v => `<i>${v}</i>`).join('')).join('');
+      const f = e.mode === 'test' ? `${(e.rolls || []).length}d20 ${e.worst ? '(pior)' : '(maior)'}${e.bonus ? ' ' + App.sg(e.bonus) : ''}` : (e.expr || '');
+      return `<li class="fd ${e.crit ? 'crit' : ''} ${dis ? 'dis' : ''} ${Date.now() - (e.ts || 0) < 6000 ? 'new' : ''} ${e.hidden ? 'hid' : ''}"><div class="fd-h"><b>${esc(who(e))}</b><span>${fmtDT(e.ts, null, { day: undefined, month: undefined, year: undefined })}</span></div>
+        <div class="fd-l">${esc(e.label || 'Rolagem')}${e.hidden ? ' <span class="chip">oculta</span>' : ''}</div><div class="fd-r"><span class="fd-f num">${esc(f)}</span><span class="fd-d">${dice}</span><span class="fd-t num">${esc(e.total)}</span></div>
+        ${e.crit ? '<span class="fd-tag c">Crítico</span>' : ''}${dis ? '<span class="fd-tag d" title="1 natural no dado usado. Marcação visual: o efeito, se houver, é decidido pelo mestre.">Desastre (1 natural)</span>' : ''}</li>`;
+    };
+    return `<aside class="feed" aria-label="Rolagens da campanha"><div class="feed-h"><b>Rolagens da campanha</b><span class="tiny muted">ao vivo</span><button class="ibtn sm" data-act="feed-tog" aria-label="Fechar">${IC.x}</button></div><ol>${ev.map(item).join('') || '<li class="tiny muted" style="padding:12px">Nenhuma rolagem ainda.</li>'}</ol></aside>`;
+  }
+  App.rollFeed = rollFeed;
   // ---------- documentos de missão compartilhados → aba Documentos da ficha do jogador ----------
   const campShared = App.campShared = new Map(); // campId → {sub, rows}
   App.sharedCampDocs = function (ch) {
