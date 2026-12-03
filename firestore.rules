@@ -25,10 +25,12 @@ service cloud.firestore {
 
     // ---------- fichas ----------
     // ownerId = dono; campanhaId = campanha em que a ficha está sendo usada.
-    // Lê: o dono, o mestre e os jogadores dessa campanha. Edita: o dono, ou o mestre da campanha.
+    // privacidade = 'publica' (todos da campanha leem) ou 'privada' (só o dono e o mestre).
+    // Lê: o dono, o mestre e — se a ficha for pública — os jogadores dessa campanha. Edita: o dono, ou o mestre da campanha.
     match /fichas/{f} {
       function camp() { return resource.data.get('campanhaId', ''); }
-      allow get: if signed() && (resource.data.ownerId == me() || (camp() != '' && inCamp(camp())));
+      function publica() { return resource.data.get('privacidade', 'publica') != 'privada'; }
+      allow get: if signed() && (resource.data.ownerId == me() || (camp() != '' && (isGm(camp()) || (isMember(camp()) && publica()))));
       allow list: if signed() && resource.data.ownerId == me();          // "Minhas Fichas"
       allow create: if signed() && request.resource.data.ownerId == me();
       allow update: if signed() && request.resource.data.ownerId == resource.data.ownerId && (
@@ -51,10 +53,19 @@ service cloud.firestore {
         allow create, update: if signed() && me() == u && campExists(c) && !banned(c);
         allow delete: if signed() && (me() == u || isGm(c));
       }
-      // rolagens públicas (feed) e chat/atividade: cada um grava as próprias
-      match /rolagens/{r} {
-        allow read: if inCamp(c);
+      // resultados completos de rolagens ocultas dos jogadores: SÓ o mestre lê
+      match /rolagensMestre/{r} {
+        allow read: if isGm(c);
         allow create: if inCamp(c) && request.resource.data.ownerId == me();
+        allow delete: if isGm(c);
+      }
+      // rolagens públicas (feed) e chat/atividade: cada um grava as próprias.
+      // Com "ocultar resultados" ligado, a rolagem pública do jogador não leva dados nem total (oculta == true).
+      match /rolagens/{r} {
+        function ocultarResultados() { return get(campDoc(c)).data.get('settings', {}).get('hideResults', false) == true; }
+        allow read: if inCamp(c);
+        allow create: if inCamp(c) && request.resource.data.ownerId == me() &&
+          (isGm(c) || !ocultarResultados() || (request.resource.data.get('oculta', false) == true && !('resultado' in request.resource.data) && !('total' in request.resource.data)));
         allow delete: if signed() && (resource.data.ownerId == me() || isGm(c));
       }
       match /eventos/{r} {

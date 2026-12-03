@@ -57,6 +57,7 @@
     if (s[0] === 'gm' && s[2] === 'camps') { if (s.length === 4) return `campanhas/${s[3]}`; if (s.length === 6 && s[4] === 'docs') return `campanhas/${s[3]}/documentos/${s[5]}`; }
     if (s[0] === 'rost' && s.length === 4) return `campanhas/${s[1]}/membros/${s[3]}`;
     if (s[0] === 'req' && s.length === 4) return `campanhas/${s[1]}/pedidos/${s[3]}`;
+    if (s[0] === 'sealed' && s.length === 4) return `campanhas/${s[1]}/rolagensMestre/${s[3]}`;
     if (s.length === 2 && s[0] === 'codes') return `codigos/${s[1]}`;
     if (s.length === 2 && s[0] === 'idx') return `indice/${s[1]}`;
     if (s.length === 2 && s[0] === 'content') return `conteudo/${s[1]}`;
@@ -75,6 +76,7 @@
     if (s[0] === 'gm' && s[2] === 'camps') { if (s.length === 3) return [{ fp: 'campanhas', where: [['gmId', '==', s[1]]].concat(w) }]; if (s.length === 5 && s[4] === 'docs') return [{ fp: `campanhas/${s[3]}/documentos`, where: w }]; }
     if (s[0] === 'rost' && s.length === 3) return [{ fp: `campanhas/${s[1]}/membros`, where: w }];
     if (s[0] === 'req' && s.length === 3) return [{ fp: `campanhas/${s[1]}/pedidos`, where: w }];
+    if (s[0] === 'sealed' && s.length === 3) return [{ fp: `campanhas/${s[1]}/rolagensMestre`, where: w }];
     if (s.length === 1 && s[0] === 'codes') return [{ fp: 'codigos', where: w }];
     if (s.length === 1 && s[0] === 'idx') return [{ fp: 'indice', where: w }];
     if (s.length === 1 && s[0] === 'content') return [{ fp: 'conteudo', where: w }];
@@ -87,11 +89,13 @@
     if (fp.startsWith('fichas/')) {
       const cid = s[3]; const m = sheetMeta.get(cid) || {};
       out.ownerId = s[1]; out.ownerName = s[1] === me.uid ? myName() : (m.ownerName || '');
+      out.privacidade = (data && data.data && data.data.privacy === 'privada') ? 'privada' : 'publica';
       out.campanhaId = s[1] === me.uid ? (joinsLoaded ? (cidCamp.get(cid) || '') : (m.campanhaId || cidCamp.get(cid) || '')) : (m.campanhaId || '');
     } else if (/^campanhas\/[^/]+$/.test(fp)) { out.gmId = s[1]; out.gmName = out.gmName || myName(); }
-    else if (/^campanhas\/[^/]+\/(rolagens|eventos)\//.test(fp)) {
+    else if (/^campanhas\/[^/]+\/(rolagens|eventos|rolagensMestre)\//.test(fp)) {
       out.ownerId = data.uid || me.uid;
-      if (fp.includes('/rolagens/')) {
+      if (fp.includes('/rolagens/') && data.sealed) Object.assign(out, { personagem: data.charName || myName(), jogador: myName(), teste: data.label || '', oculta: true, horario: F.serverTimestamp() });
+      else if (fp.includes('/rolagens/') || fp.includes('/rolagensMestre/')) {
         const isGm = data.isGm || (data.charName == null);
         const used = data.mode === 'test' ? data.chosen : null;
         Object.assign(out, {
@@ -137,7 +141,9 @@
       },
       onSnapshot(next, err) {
         const fp = docPath(path); if (!fp) { next(missing(path)); return () => { }; }
-        return F.onSnapshot(F.doc(fs, fp), s => next(snapDoc(path, s)), e => { if (denied(e)) next(missing(path)); else if (err) err(e); });
+        let un = null, stop = false, t = null;
+        const sub = () => { un = F.onSnapshot(F.doc(fs, fp), s => next(snapDoc(path, s)), e => { if (denied(e)) { next(missing(path)); if (!stop) t = setTimeout(sub, 5000); } else if (err) err(e); }); };
+        sub(); return () => { stop = true; clearTimeout(t); if (un) un(); };
       },
       collection: (p) => colRef(path + '/' + p),
     };

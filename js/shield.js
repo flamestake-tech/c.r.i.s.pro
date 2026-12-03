@@ -350,7 +350,7 @@
   const noteTimers = {};
   function noteSave(m) { m._dirty = true; const el = document.getElementById('nSave'); if (el) el.textContent = 'Salvando…'; clearTimeout(noteTimers[m.id]); noteTimers[m.id] = setTimeout(() => { save(m, true).then(() => { const e2 = document.getElementById('nSave'); if (e2) e2.textContent = 'Salvo ' + fmtDT(Date.now(), null, { day: undefined, month: undefined, year: undefined }); }); }, 700); }
   let qT = null;
-  document.addEventListener('input', e => { const q = e.target.dataset && e.target.dataset.inq; if (!q) return; sh.q[q] = e.target.value; clearTimeout(qT); qT = setTimeout(() => App.render(), 250); });
+  document.addEventListener('input', e => { const q = e.target.dataset && e.target.dataset.inq; if (q === 'hpstep') { const v = Math.max(1, Math.min(999, Number(e.target.value) || 0)); if (v) sh.hpStep = v; return; } if (!q) return; sh.q[q] = e.target.value; clearTimeout(qT); qT = setTimeout(() => App.render(), 250); });
   document.addEventListener('input', e => {
     const el = e.target.closest && e.target.closest('[data-inp]'); if (!el || App.route !== 'shield') return;
     const m = byId(sh.mis); if (!m) return; const b = (m.notes || []).find(x => x.id === el.dataset.b); if (!b) return;
@@ -448,7 +448,7 @@
   function sheetCards(ms, act) {
     const bar = (k, r, col) => `<div class="mb"><span>${k}</span><div><i style="width:${pct(r.cur, r.max)}%;background:${col}"></i></div><span class="num">${r.cur}${r.temp ? `<b class="tmpv">+${r.temp}</b>` : ''}/${r.max}</span></div>`;
     return `<div class="fcards">${ms.map(m => { const ch = (m.uid === Store.S.uid && m.cid && App.chars.get(m.cid)) || cv.sheets.get(m.uid); const on = cv.peers.includes(m.uid); const pn = X().playerName(m.uid);
-      if (!ch) return `<div class="fcard empty-c"><b>${esc(pn)}</b><span class="tiny muted">sem personagem escolhido</span></div>`;
+      if (!ch) return `<div class="fcard empty-c"><b>${esc(pn)}</b><span class="tiny muted">${m.cid ? '🔒 ficha privada' : 'sem personagem escolhido'}</span></div>`;
       const d = App.compute(ch);
       return `<article class="fcard ${m.uid === Store.S.uid ? 'mine' : ''}" data-act="${act}" data-u="${esc(m.uid)}" tabindex="0" role="button"><div class="row" style="gap:10px;flex-wrap:nowrap">${App.portrait(ch)}<div class="grow"><b class="nm">${esc(ch.ident.name)}</b><div class="tiny muted"><span class="dot ${on ? 'ok' : ''}"></span> ${esc(pn)}</div>
         <div class="tiny">${esc(d.cls ? d.cls.name : '—')}${d.trail ? ' · ' + esc(d.trail.name) : ''} · <b>${d.survivor ? 'Estágio ' + d.stage : 'NEX ' + d.nex + '%'}</b></div></div></div>
@@ -492,6 +492,7 @@
       <label class="f">Tipo${sel('kind', KINDS)}</label>
       <label class="f">Período${sel('per', [['', 'Tudo'], ['h', 'Última hora'], ['d', 'Últimas 24 h'], ['w', 'Últimos 7 dias'], ['m', 'Últimos 30 dias']])}</label>
       <span class="tiny muted" style="align-self:flex-end">Horários em ${esc(tzOf(c))}. Rolagens ocultas do mestre só aparecem aqui.</span></div>
+      ${Store.S.backend === 'firebase' ? `<div class="hideres"><label class="switch sm"><input type="checkbox" data-act="hide-res" ${(c.settings || {}).hideResults ? 'checked' : ''}><i></i><span>Ocultar resultados dos jogadores</span></label>${(c.settings || {}).hideResults ? `<label class="switch sm"><input type="checkbox" data-act="blind-self" ${(c.settings || {}).blindSelf !== false ? 'checked' : ''}><i></i><span>Nem quem rolou vê o resultado</span></label>` : ''}<span class="tiny muted">Os jogadores veem que alguém rolou, mas o resultado, os dados e os bônus ficam numa coleção que só o mestre lê.</span></div>` : ''}
       <div class="scroll"><table class="stack rtab"><thead><tr><th>Data e hora</th><th>Jogador</th><th>Personagem</th><th>Tipo</th><th>Perícia / ritual / finalidade</th><th>Dados</th><th>Resultados</th><th>Modificadores</th><th class="r">Total</th></tr></thead><tbody>
       ${ev.map(e => `<tr class="${e.hidden ? 'hid' : ''}"><td class="tiny num">${fmtDT(e.ts, c, { second: '2-digit' })}</td><td>${esc(X().playerName(e._uid))}</td><td><b>${esc(e.charName || '—')}</b></td><td><span class="chip">${esc(KN[e.kind] || e.kind || '—')}</span>${e.hidden ? ' <span class="chip">oculta</span>' : ''}</td><td>${esc(e.label)}${e.crit ? ' <span class="chip on">crítico</span>' : ''}</td>
         <td class="num small">${e.mode === 'test' ? (e.rolls || []).length + 'd20' + (e.worst ? ' (pior)' : '') : esc(e.expr || (e.groups || []).map(g => g.label).join(' + '))}</td>
@@ -591,7 +592,7 @@
   function officialPicker(toMis) {
     let q = '', fe = '', fb = '';
     const draw = (md) => { const rows = BEST().filter(c => (!q || c.name.toLowerCase().includes(q)) && (!fe || (fe === 'none' ? !c.el.length : c.el.includes(fe))) && (!fb || c.src === fb)).sort((a, b) => a.vd - b.vd || a.name.localeCompare(b.name));
-      md.querySelector('#opL').innerHTML = rows.map(c => `<div class="refc"><div class="grow"><b>${esc(c.name)}</b> ${elIcons(c.el)}<div class="tiny muted">VD ${c.vd} · ${esc([c.kind, c.size].filter(Boolean).join(' · '))} · PV ${c.pv} · Def ${c.def} · ${c.src === 'sah' ? 'SaH' : 'LR'} p. ${c.page} (PDF)</div></div><button class="btn sm primary" data-add="${c.id}">Adicionar</button></div>`).join('') || '<div class="empty">Nada encontrado.</div>';
+      md.querySelector('#opL').innerHTML = rows.map(c => `<div class="refc"><div class="grow"><b>${esc(c.name)}</b> ${elIcons(c.el)}<div class="tiny muted">VD ${c.vd} · ${esc([c.kind, c.size].filter(Boolean).join(' · '))} · PV ${c.pv} · Def ${c.def} · ${c.src === 'sah' ? 'SaH' : 'LR'} p. ${c.page}</div></div><button class="btn sm primary" data-add="${c.id}">Adicionar</button></div>`).join('') || '<div class="empty">Nada encontrado.</div>';
       md.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => { const o = off(b.dataset.add); const r = newEnt('cre', { off: o.id, pv: o.pv, conds: [], ov: {} }); save(r, true); if (toMis) addRefToMission('cre', r.id); b.textContent = 'Adicionada'; b.disabled = true; App.toast(o.name + ' adicionada.'); })); };
     App.modal(`<div class="mh"><h3>Bestiário oficial</h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${IC.x}</button></div><div class="mb">
       <p class="tiny muted" style="margin-top:0">Somente os números de ficha extraídos do LR e do SaH. Descrições, ações especiais e habilidades não são reproduzidas: consulte a página indicada (ou cole o texto do seu livro no campo “Texto do livro” da criatura). Campos não extraídos com segurança ficam marcados para conferência.</p>
@@ -606,7 +607,7 @@
     const v = (k) => esc(e[k] == null ? '' : e[k]);
     const T = [['kind', 'Tipo (ex.: Criatura)'], ['size', 'Tamanho'], ['pp', 'Presença Perturbadora'], ['senses', 'Sentidos'], ['init', 'Iniciativa (ex.: 3O+10)'], ['fort', 'Fortitude'], ['ref', 'Reflexos'], ['von', 'Vontade'], ['desloc', 'Deslocamento'], ['resist', 'Resistências'], ['imun', 'Imunidades'], ['vuln', 'Vulnerabilidades']];
     App.modal(`<div class="mh"><h3>${isNew ? 'Criatura personalizada' : 'Editar ' + esc(e.name)}</h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${IC.x}</button></div><div class="mb"><div class="col" style="gap:12px">
-      ${isOff ? `<div class="note">Criatura oficial (${e.src === 'sah' ? 'SaH' : 'LR'} p. ${e.page}, PDF). Valores alterados aqui ficam marcados como “editada” e podem ser restaurados.</div>` : ''}
+      ${isOff ? `<div class="note">Criatura oficial (${e.src === 'sah' ? 'SaH' : 'LR'} p. ${e.page}). Valores alterados aqui ficam marcados como “editada” e podem ser restaurados.</div>` : ''}
       <div class="row" style="gap:12px;align-items:flex-start"><div class="col" style="gap:6px"><div class="thumb lg" id="cfI">${IC.img(img) || ''}</div><label class="btn sm">Imagem<input type="file" accept="image/*" id="cfF" hidden></label><button class="btn sm ghost" type="button" id="cfR">Remover</button></div>
         <div class="col grow" style="gap:10px"><label class="f">Nome<input type="text" id="cf_name" value="${v('name')}"></label><div class="grid g3"><label class="f">VD<input type="number" id="cf_vd" value="${v('vd')}"></label><label class="f">Defesa<input type="number" id="cf_def" value="${v('def')}"></label><label class="f">PV máximo<input type="number" id="cf_pv" value="${esc(e.pvMax == null ? '' : e.pvMax)}"></label></div>
         <div class="f"><span>Elementos</span><div class="row" style="gap:6px">${ELS.map(x => `<label class="chk elchk"><input type="checkbox" value="${x}" data-el ${(e.el || []).includes(x) ? 'checked' : ''}>${IC.el(x)} ${ELN[x]}</label>`).join('')}</div></div></div></div>
@@ -644,14 +645,14 @@
     const mark = (k) => edited.includes(k) ? ' <span class="tag-s hl" title="Alterado pelo mestre">editado</span>' : (o && (o.partial || []).includes(k) ? ' <span class="tag-s warn" title="Não extraído automaticamente: confira no livro">conferir</span>' : '');
     const row = (l, k, val) => { val = val == null ? e[k] : val; return (val || val === 0 || mark(k)) ? `<div class="srow"><em>${l}</em><span>${esc(val == null || val === '' ? '—' : val)}${mark(k)}</span></div>` : ''; };
     App.modal(`<div class="mh"><button class="btn sm ghost mback" data-act="modal-close">← Voltar</button><h3>${esc(e.name)} ${elIcons(e.el)}</h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${IC.x}</button></div><div class="mb">
-      <div class="row" style="gap:6px;margin-bottom:8px"><span class="tag-s ${r.off ? 'off' : 'cus'}">${r.off ? 'Oficial' + (edited.length ? ' · editada' : '') : 'Personalizada'}</span>${o ? `<span class="tiny muted">${o.src === 'sah' ? 'Sobrevivendo ao Horror' : 'LR'} · página ${o.page} do PDF</span>` : ''}${e.missing ? '<span class="tag-s warn">registro oficial não encontrado</span>' : ''}</div>
+      <div class="row" style="gap:6px;margin-bottom:8px"><span class="tag-s ${r.off ? 'off' : 'cus'}">${r.off ? 'Oficial' + (edited.length ? ' · editada' : '') : 'Personalizada'}</span>${o ? `<span class="tiny muted">${o.src === 'sah' ? 'Sobrevivendo ao Horror' : 'LR'} · p. ${o.page}</span>` : ''}${e.missing ? '<span class="tag-s warn">registro oficial não encontrado</span>' : ''}</div>
       <div class="row" style="gap:14px;align-items:flex-start;flex-wrap:nowrap">${r.img ? `<div class="thumb lg">${IC.img(r.img)}</div>` : ''}<div class="grow">${lifeBar(r.pv, e.pvMax)}<div class="row" style="gap:6px;margin:8px 0"><button class="btn sm" data-act="hp-dmg" data-k="cre" data-id="${r.id}">Dano</button><button class="btn sm" data-act="hp-heal" data-k="cre" data-id="${r.id}">Cura</button><button class="btn sm ghost" data-act="cre-edit" data-id="${r.id}">Editar</button></div>
         ${(r.conds || []).length ? `<div class="row" style="gap:4px">${r.conds.map(id => `<span class="chip on">${esc(condName(id))}</span>`).join('')}</div>` : ''}</div></div>
       <div class="sgrid">${row('VD', 'vd')}${row('Elementos', 'el', (e.el || []).map(x => ELN[x]).join(', ') || '—')}${row('Tipo', 'kind', [e.kind, e.size].filter(Boolean).join(' · '))}${row('Presença Perturbadora', 'pp')}${row('Sentidos', 'senses')}${row('Iniciativa', 'init')}${row('Defesa', 'def')}${row('Fortitude', 'fort')}${row('Reflexos', 'ref')}${row('Vontade', 'von')}${row('Pontos de vida', 'pv', e.pvMax)}${row('Deslocamento', 'desloc')}${row('Resistências', 'resist')}${row('Imunidades', 'imun')}${row('Vulnerabilidades', 'vuln')}${row('Perícias', 'skills')}</div>
       ${e.attrs ? `<div class="attrs5">${ATTRS.map(a => `<span><em>${a}</em><b>${e.attrs[a] != null ? e.attrs[a] : '—'}</b></span>`).join('')}</div>` : ''}
       <div class="sec"><span class="label">Ataques${mark('attacks')}</span>${atkHTML(e.attacks, 'cre', r.id) || '<p class="tiny muted">Nenhum ataque cadastrado.</p>'}</div>
       ${r.abil ? `<div class="sec"><span class="label">Habilidades e efeitos</span><p class="small pre">${esc(r.abil)}</p></div>` : ''}
-      ${o ? `<div class="sec"><p class="tiny muted">Descrição, ações especiais, enigma de medo e demais habilidades: consulte ${o.src === 'sah' ? 'o SaH' : 'o LR'}, página ${o.page} do PDF.</p></div>${App.bookTextSection ? App.bookTextSection('cre:' + o.id, o.src === 'sah' ? 'SaH' : 'LR') : ''}` : ''}
+      ${o ? `<div class="sec"><p class="tiny muted">Descrição, ações especiais, enigma de medo e demais habilidades: consulte ${o.src === 'sah' ? 'o SaH' : 'o LR'}, p. ${o.page}.</p></div>${App.bookTextSection ? App.bookTextSection('cre:' + o.id, o.src === 'sah' ? 'SaH' : 'LR') : ''}` : ''}
       ${r.desc ? `<div class="sec"><span class="label">Descrição</span><p class="small pre">${esc(r.desc)}</p></div>` : ''}
       ${r.gmNotes ? `<div class="sec priv"><span class="label">Notas privadas</span><p class="small pre">${esc(r.gmNotes)}</p></div>` : ''}
       </div>`, null, true);
@@ -693,12 +694,16 @@
   function project(b) {
     const vis = b.list.filter(x => !x.hidden); const cur = b.list[b.turn];
     return { active: b.state === 'active' || b.state === 'paused', paused: b.state === 'paused', id: b.id, name: b.name, round: b.round || 1, turn: cur ? vis.indexOf(cur) : -1,
-      list: vis.map(x => { const o = { key: x.key, kind: x.kind === 'pc' ? 'pc' : 'npc', name: x.name, init: x.init == null ? null : x.init, conds: (x.conds || []).map(condName), showPv: !!x.showPv };
+      list: vis.map(x => { const o = { key: x.key, kind: x.kind === 'pc' ? 'pc' : 'npc', name: x.kind !== 'pc' && x.maskName ? (x.alias || 'Criatura desconhecida') : x.name, init: x.init == null ? null : x.init, conds: (x.conds || []).map(condName), showPv: !!x.showPv };
         if (x.kind === 'pc') { o.uid = x.uid; o.cid = x.cid || ''; } else if (x.showPv) { o.pv = x.pv; o.pvMax = x.pvMax; if (x.def != null) o.def = x.def; } return o; }) };
   }
   async function pushProjection(b) { await X().saveCamp(c => { c.combatId = b.id; c.combat = project(b); }); }
   async function endProjection() { await X().saveCamp(c => { c.combat = { active: false, round: 1, turn: 0, list: [] }; c.combatId = null; }); }
-  function saveCombat(b) { save(b, true); if (cv.camp.combatId === b.id && b.state !== 'prep') pushProjection(b); else App.render(); }
+  let cbT = null;
+  function saveCombat(b, fast) {
+    if (fast) { sh.ents.set(b.id, b); App.render(); clearTimeout(cbT); cbT = setTimeout(() => saveCombat(b), 350); return; }
+    clearTimeout(cbT); save(b, true); if (cv.camp.combatId === b.id && b.state !== 'prep') pushProjection(b); else App.render();
+  }
   function mkPart(kind, src, n) {
     const key = R.uid();
     if (kind === 'pc') { const ch = cv.sheets.get(src.uid); const m = cv.roster.find(r => r.uid === src.uid); return { key, kind, uid: src.uid, cid: src.cid, name: ch ? ch.ident.name : X().playerName(src.uid), init: m && m.init != null ? m.init : null }; }
@@ -731,7 +736,7 @@
   async function startCombat(b) {
     const cur = curCombat();
     if (cur && cur.id !== b.id && cur.state === 'active') { cur.state = 'paused'; save(cur, true); App.toast(`"${cur.name}" foi pausado.`); }
-    if (b.state === 'prep' || b.state === 'ended') { b.state = 'active'; b.round = b.round || 1; b.turn = Math.min(b.turn || 0, Math.max(0, b.list.length - 1)); }
+    if (b.state === 'prep' || b.state === 'ended') { b.startedAt = b.startedAt || Date.now(); b.state = 'active'; b.round = b.round || 1; b.turn = Math.min(b.turn || 0, Math.max(0, b.list.length - 1)); }
     sh.fipMin = false; save(b, true); await pushProjection(b);
   }
   function move(b, dir) {
@@ -756,9 +761,24 @@
       if (x.kind === 'pc') { const d = pcRes(x); if (d) res = `<span class="fres"><b class="pv">PV ${d.pv.cur}/${d.pv.max}</b>${d.semSan ? ` <b>PD ${d.pd.cur}</b>` : ` <b class="pe">PE ${d.pe.cur}</b> <b class="sn">SAN ${d.san.cur}</b>`}</span>${d.cond.ids.length ? `<span class="fcond">${d.cond.ids.map(condName).map(esc).join(', ')}</span>` : ''}`; }
       else res = `${lifeBar(x.pv, x.pvMax)}${(x.conds || []).length ? `<span class="fcond">${x.conds.map(condName).map(esc).join(', ')}</span>` : ''}`;
       return `<li data-key="${x.key}" class="${i === b.turn ? 'turn' : ''} k-${x.kind} ${x.hidden ? 'hid' : ''}"><span class="grip" aria-label="Arrastar para reordenar" title="Arrastar">⋮⋮</span><button class="fini num" data-act="fp-init" data-key="${x.key}" title="Iniciativa">${x.init == null ? '—' : esc(x.init)}</button>
-        <button class="fnm" data-act="fp-open" data-key="${x.key}"><b>${esc(x.name)}</b>${x.hidden ? ' <i class="tiny">oculto</i>' : ''}${res}</button></li>`; }).join('');
-    return `<aside class="fip ${b.state === 'paused' ? 'paused' : ''}" aria-label="Painel de iniciativa"><div class="fip-h"><b>${esc(b.name)}</b><span class="chip on">Rodada ${b.round}</span>${b.state === 'paused' ? '<span class="chip">pausado</span>' : ''}<button class="ibtn sm" data-act="fip-tog" aria-label="Minimizar">–</button></div>
-      <ol class="fip-l">${li || '<li class="tiny muted" style="padding:8px">Sem participantes.</li>'}</ol>
+        <button class="fnm" data-act="fp-open" data-key="${x.key}"><b>${esc(x.name)}</b>${x.hidden ? ' <i class="tiny">oculto</i>' : ''}${x.maskName ? ` <i class="tiny" title="Jogadores veem: ${esc(x.alias || 'Criatura desconhecida')}">nome oculto</i>` : ''}${res}</button></li>`; }).join('');
+    const tab = sh.fipTab || 'ordem'; const step = sh.hpStep || 1;
+    let body = `<ol class="fip-l">${li || '<li class="tiny muted" style="padding:8px">Sem participantes.</li>'}</ol>`;
+    if (tab === 'vida') {
+      const foes = b.list.filter(x => x.kind !== 'pc');
+      body = `<div class="hp-step"><span class="tiny muted">Passo</span>${[1, 5, 10].map(n => `<button class="chip ${step === n ? 'on' : ''}" data-act="hp-step" data-v="${n}">${n}</button>`).join('')}<input type="number" min="1" max="999" value="${[1, 5, 10].includes(step) ? '' : step}" placeholder="outro" data-inq="hpstep" aria-label="Outro passo" style="width:64px"></div>
+        <div class="hp-l">${foes.map(x => `<div class="hp-r ${x.pv <= 0 ? 'down' : ''}"><div class="hp-n"><b>${esc(x.name)}</b>${x.maskName ? `<span class="tiny muted"> · jogadores veem “${esc(x.alias || 'Criatura desconhecida')}”</span>` : ''}${x.pv <= 0 ? '<span class="tag-s warn">0 PV</span>' : ''}</div>
+          <div class="hp-c"><button class="hpb" data-act="hp-q" data-key="${x.key}" data-v="-1" aria-label="Retirar ${step} PV de ${esc(x.name)}">−</button>${lifeBar(x.pv, x.pvMax)}<button class="hpb" data-act="hp-q" data-key="${x.key}" data-v="1" aria-label="Adicionar ${step} PV a ${esc(x.name)}">+</button></div></div>`).join('') || '<p class="tiny muted" style="padding:8px">Nenhum NPC ou criatura neste combate.</p>'}</div>`;
+    } else if (tab === 'rol') {
+      const since = b.startedAt || b.createdAt || 0;
+      const ev = X().allEvents().filter(e => e.type === 'roll' && !e.hiddenMark && (e.ts || 0) >= since).slice(0, 60);
+      body = `<ol class="fip-r">${ev.map(e => { const sm = App.rollSummary(e); const pl = e._uid === cv.gm ? 'Mestre' : X().playerName(e._uid);
+        return `<li class="${e.crit ? 'crit' : ''}"><div class="fr-h"><b>${esc(pl)}</b>${e.charName && e.charName !== pl ? ` · ${esc(e.charName)}` : ''}<span>${fmtDT(e.ts, null, { day: undefined, month: undefined, year: undefined, second: '2-digit' })}</span></div>
+          <div class="fr-b"><span class="grow">${esc(e.label || 'Rolagem')}${e.hidden ? ' <i class="tiny">oculta</i>' : ''}${e.sealedFull ? ' <i class="tiny">só mestre</i>' : ''}</span><span class="tiny muted">${sm.bonus ? '+' + sm.bonus : ''}${sm.pen ? ' −' + sm.pen : ''}</span><b class="num">${esc(e.total)}</b></div></li>`; }).join('') || '<li class="tiny muted" style="padding:8px">Nenhuma rolagem desde o início do combate.</li>'}</ol>`;
+    }
+    return `<aside class="fip ${b.state === 'paused' ? 'paused' : ''}" aria-label="Painel de combate do mestre"><div class="fip-h"><b>${esc(b.name)}</b><span class="chip on">Rodada ${b.round}</span>${b.state === 'paused' ? '<span class="chip">pausado</span>' : ''}<button class="ibtn sm" data-act="fip-tog" aria-label="Minimizar">–</button></div>
+      <div class="fip-t">${[['ordem', 'Iniciativa'], ['vida', 'Vida'], ['rol', 'Histórico de Rolagens']].map(([k, v]) => `<button class="${tab === k ? 'on' : ''}" data-act="fip-tab" data-t="${k}">${v}</button>`).join('')}</div>
+      ${body}
       <div class="fip-f"><button class="btn sm" data-act="fp-prev" aria-label="Turno anterior">◀</button><button class="btn sm primary" data-act="fp-next">Próximo ▶</button><button class="btn sm ghost" data-act="fp-more" title="Mais ações">⋯</button></div></aside>`;
   }
   function partModal(key) {
@@ -769,12 +789,12 @@
     App.modal(`<div class="mh"><h3>${esc(x.name)}</h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${IC.x}</button></div><div class="mb">
       ${lifeBar(x.pv, x.pvMax)}<div class="row" style="gap:6px;margin:8px 0"><input type="number" id="fpV" placeholder="Valor" style="width:90px"><button class="btn sm danger" id="fpD">Dano</button><button class="btn sm" id="fpH">Cura</button><button class="btn sm ghost" id="fpS">Definir PV</button></div>
       <div class="f"><span>Condições (neste combate)</span>${condPick(x.conds)}</div>
-      <div class="row" style="gap:12px;margin-top:8px"><label class="chk"><input type="checkbox" id="fpHid" ${x.hidden ? 'checked' : ''}> Oculto dos jogadores</label><label class="chk"><input type="checkbox" id="fpShow" ${x.showPv ? 'checked' : ''}> PV visíveis aos jogadores</label></div>
+      <div class="row" style="gap:12px;margin-top:8px"><label class="chk"><input type="checkbox" id="fpHid" ${x.hidden ? 'checked' : ''}> Oculto dos jogadores</label><label class="chk"><input type="checkbox" id="fpMask" ${x.maskName ? 'checked' : ''}> Ocultar o nome</label><input type="text" id="fpAlias" value="${esc(x.alias || 'Criatura desconhecida')}" aria-label="Nome que os jogadores veem" style="width:200px"><label class="chk"><input type="checkbox" id="fpShow" ${x.showPv ? 'checked' : ''}> PV visíveis aos jogadores</label></div>
       ${(e.attacks || []).length ? `<div class="sec"><span class="label">Ataques</span>${atkHTML(e.attacks, x.kind, x.ref, key)}</div>` : ''}
       <p class="tiny muted">As mudanças valem só para este combate. O registro base ${r ? 'só muda se você clicar em “Salvar no registro”' : 'foi excluído da biblioteca'}.</p>
       <div class="ft" style="flex-wrap:wrap">${r ? `<button class="btn ghost" data-act="${x.kind}-open" data-id="${r.id}">Abrir registro</button><button class="btn ghost" id="fpBase">Salvar no registro</button>` : ''}<button class="btn danger" data-act="fp-rm" data-key="${key}">Remover</button><button class="btn primary" id="fpOk">Aplicar</button></div></div>`, md => {
       const conds = bindCond(md); const val = () => Math.abs(Number(md.querySelector('#fpV').value) || 0);
-      const apply = (close) => { x.conds = conds(); x.hidden = md.querySelector('#fpHid').checked; x.showPv = md.querySelector('#fpShow').checked; saveCombat(b); if (close) App.closeModal(); else partModal(key); };
+      const apply = (close) => { x.conds = conds(); x.hidden = md.querySelector('#fpHid').checked; x.maskName = md.querySelector('#fpMask').checked; x.alias = md.querySelector('#fpAlias').value.trim() || 'Criatura desconhecida'; x.showPv = md.querySelector('#fpShow').checked; saveCombat(b); if (close) App.closeModal(); else partModal(key); };
       md.querySelector('#fpD').addEventListener('click', () => { x.pv = Math.max(0, (x.pv || 0) - val()); apply(false); });
       md.querySelector('#fpH').addEventListener('click', () => { x.pv = Math.min(x.pvMax || 0, (x.pv || 0) + val()); apply(false); });
       md.querySelector('#fpS').addEventListener('click', () => { x.pv = Math.max(0, Math.min(x.pvMax || 0, Number(md.querySelector('#fpV').value) || 0)); apply(false); });
@@ -791,6 +811,7 @@
       <button class="btn" data-act="fp-pull">Puxar iniciativas roladas pelos jogadores</button>
       <button class="btn" data-act="fp-sort">Ordenar por iniciativa</button>
       <button class="btn" data-act="fp-round">Definir rodada</button>
+      ${Store.S.backend === 'firebase' ? `<button class="btn" data-act="hide-res">${(cv.camp.settings || {}).hideResults ? 'Mostrar resultados dos jogadores' : 'Ocultar resultados dos jogadores'}</button>` : ''}
       <button class="btn danger" data-act="fp-end">Encerrar combate</button></div></div>`, null, true);
   }
   function rollInitFor(x) {
@@ -808,6 +829,13 @@
     'cbt-reopen': async (el) => { const b = byId(el.dataset.id); if (b) { b.state = 'paused'; await startCombat(b); App.toast('Combate reaberto (pausado).'); } },
     'cbt-del': (el) => { const b = byId(el.dataset.id); if (!b) return; App.confirm(`Excluir o combate "${b.name}"?`, async () => { if (cv.camp.combatId === b.id) await endProjection(); await remove(b); App.render(); }, 'Excluir'); },
     'fip-tog': () => { sh.fipMin = !sh.fipMin; App.render(); },
+    'hide-res': () => { App.closeModal(); X().saveCamp(c => { c.settings = Object.assign({}, c.settings); c.settings.hideResults = !c.settings.hideResults; if (c.settings.blindSelf == null) c.settings.blindSelf = true; }); App.toast((cv.camp.settings || {}).hideResults ? 'Resultados dos jogadores visíveis de novo.' : 'Resultados dos jogadores agora só para o mestre.'); },
+    'blind-self': () => X().saveCamp(c => { c.settings = Object.assign({}, c.settings); c.settings.blindSelf = c.settings.blindSelf === false; }),
+    'fip-tab': (el) => { sh.fipTab = el.dataset.t; App.render(); },
+    'hp-step': (el) => { sh.hpStep = Number(el.dataset.v) || 1; App.render(); },
+    'hp-q': (el) => { const b = curCombat(); const x = b && b.list.find(p => p.key === el.dataset.key); if (!x) return; const st = sh.hpStep || 1;
+      x.pv = Math.max(0, Math.min(Number(x.pvMax) || 0, (Number(x.pv) || 0) + Number(el.dataset.v) * st)); saveCombat(b, true); },
+    'fp-mask': (el) => { const b = curCombat(); const x = b && b.list.find(p => p.key === el.dataset.key); if (!x) return; x.maskName = !x.maskName; x.alias = x.alias || 'Criatura desconhecida'; saveCombat(b); },
     'fp-next': () => { const b = curCombat(); if (b) move(b, 1); },
     'fp-prev': () => { const b = curCombat(); if (b) move(b, -1); },
     'fp-more': () => moreModal(),
@@ -821,7 +849,7 @@
     'fp-pause': () => { const b = curCombat(); if (!b) return; b.state = b.state === 'paused' ? 'active' : 'paused'; App.closeModal(); saveCombat(b); },
     'fp-add': () => { const b = curCombat(); if (b) combatSetup(b); },
     'fp-rollall': () => { const b = curCombat(); if (!b) return; b.list.filter(x => x.kind !== 'pc').forEach(x => { const t = rollInitFor(x); if (t != null) x.init = t; }); App.closeModal(); saveCombat(b); },
-    'fp-pull': () => { const b = curCombat(); if (!b) return; let n = 0; b.list.filter(x => x.kind === 'pc').forEach(x => { const m = cv.roster.find(r => r.uid === x.uid); if (m && m.init != null) { x.init = m.init; n++; } }); App.closeModal(); saveCombat(b); App.toast(n + ' iniciativa(s) puxada(s).'); },
+    'fp-pull': () => { const b = curCombat(); if (!b) return; let n = 0; const ev = X().allEvents(); b.list.filter(x => x.kind === 'pc').forEach(x => { const m = cv.roster.find(r => r.uid === x.uid); const sl = ev.find(e => e.sealedFull && e._uid === x.uid && e.kind === 'iniciativa'); if (sl && (!m || m.init == null || (m.ts || 0) < sl.ts)) { x.init = sl.total; n++; } else if (m && m.init != null) { x.init = m.init; n++; } }); App.closeModal(); saveCombat(b); App.toast(n + ' iniciativa(s) puxada(s).'); },
     'fp-sort': () => { const b = curCombat(); if (!b) return; sortInit(b); App.closeModal(); saveCombat(b); },
     'fp-round': () => { const b = curCombat(); if (!b) return; App.ask('Rodada atual', [{ id: 'v', label: 'Rodada', type: 'number', value: b.round }], v => { b.round = Math.max(1, Number(v.v) || 1); saveCombat(b); }); },
     'fp-end': () => { const b = curCombat(); if (!b) return;
@@ -867,7 +895,7 @@
         <div class="fd-l">${esc(e.label || 'Rolagem')}${e.hidden ? ' <span class="chip">oculta</span>' : ''}</div><div class="fd-r"><span class="fd-f num">${esc(f)}</span><span class="fd-d">${dice}</span><span class="fd-t num">${esc(e.total)}</span></div>
         ${e.crit ? '<span class="fd-tag c">Crítico</span>' : ''}${dis ? '<span class="fd-tag d" title="1 natural no dado usado. Marcação visual: o efeito, se houver, é decidido pelo mestre.">Desastre (1 natural)</span>' : ''}</li>`;
     };
-    return `<aside class="feed" aria-label="Rolagens da campanha"><div class="feed-h"><b>Rolagens da campanha</b><span class="tiny muted">ao vivo</span><button class="ibtn sm" data-act="feed-tog" aria-label="Fechar">${IC.x}</button></div><ol>${ev.map(item).join('') || '<li class="tiny muted" style="padding:12px">Nenhuma rolagem ainda.</li>'}</ol></aside>`;
+    return `<aside class="feed ${App.trayOpen ? 'withtray' : ''}" aria-label="Rolagens da campanha"><div class="feed-h"><b>Rolagens da campanha</b><span class="tiny muted">ao vivo</span><button class="ibtn sm" data-act="feed-tog" aria-label="Fechar">${IC.x}</button></div><ol>${ev.map(item).join('') || '<li class="tiny muted" style="padding:12px">Nenhuma rolagem ainda.</li>'}</ol></aside>`;
   }
   App.rollFeed = rollFeed;
   // ---------- documentos de missão compartilhados → aba Documentos da ficha do jogador ----------

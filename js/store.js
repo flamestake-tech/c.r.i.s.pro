@@ -212,6 +212,9 @@
     const id = newId(); const body = Object.assign({ campId, uid: S.uid, ts: Date.now(), hidden: true }, ev);
     await setDoc(`data/users/${S.uid}/hr_${id}`, body); return body;
   }
+  // rolagem de jogador com resultado oculto: o resultado completo vai para uma coleção que só o mestre lê (regras do Firestore)
+  async function postSealed(campId, ev) { const body = Object.assign({ campId, uid: S.uid, ts: Date.now() }, ev); await setDoc(`sealed/${campId}/r/${ev.rid || newId()}`, body); return body; }
+  const watchSealed = (campId, cb) => watchCol(`sealed/${campId}/r`, cb, { orderBy: ['ts', 'desc'], limit: 150 });
   const watchHidden = (campId, cb) => watchCol(`data/users/${S.uid}`, cb, { where: ['campId', '==', campId], orderBy: ['ts', 'desc'], limit: 60 });
 
   // ---------- Pedidos do mestre ----------
@@ -248,5 +251,5 @@
     saveSheet, saveSheetOf, genCode, watchMySheets, watchSheet, deleteSheet, sheetPath,
     watchMyHomebrew, watchGlobalContent, saveHomebrew, deleteHomebrew,
     createCampaign, watchMyCampaignsGM, watchMyJoins, watchCampaign, saveCampaign, findByCode, joinCampaign, setRoster, leaveCampaign, watchRoster, deleteCampaign, watchIndex,
-    postEvent, watchEvents, postHidden, watchHidden, postRequest, watchRequests, deleteRequest, names, joinPresence };
+    postEvent, watchEvents, postHidden, watchHidden, postSealed, watchSealed, postRequest, watchRequests, deleteRequest, names, joinPresence };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -4,7 +4,7 @@
 1. Ative o Google em **Authentication → Método de login → Google**.
 2. Em **Authentication → Configurações → Domínios autorizados**, adicione `SEU-USUARIO.github.io`. O `localhost` já vem incluído.
 3. Crie o banco em **Firestore Database → Criar banco de dados**. Escolha o modo de produção e uma região próxima, como `southamerica-east1`.
-4. Abra **Firestore Database → Regras**, cole todo o arquivo `firestore.rules` e clique em **Publicar**.
+4. Abra **Firestore Database → Regras**, cole todo o arquivo `firestore.rules` e clique em **Publicar**. Sempre que o arquivo mudar (como nesta versão: fichas privadas e resultados ocultos), cole e publique de novo.
 5. Para ter um administrador, que pode editar o conteúdo global, crie em **Firestore → Dados** a coleção `admins` com um documento cujo ID é o seu UID. O UID aparece em **Authentication → Usuários**.
 
 A `apiKey` no HTML é pública por natureza no Firebase. Quem protege os dados são as regras.

@@ -64,12 +64,13 @@
   function enterCamp(gm, campId) {
     const key = gm + ':' + campId; if (cv.key === key) return;
     App.leaveCamp();
-    Object.assign(cv, { key, gm, campId, camp: null, roster: [], events: new Map(), sheets: new Map(), hidden: [], reqs: [], peers: [], memberSubs: new Map() });
+    Object.assign(cv, { key, gm, campId, camp: null, roster: [], events: new Map(), sheets: new Map(), hidden: [], reqs: [], peers: [], memberSubs: new Map(), sealed: new Map() });
     App.activeCampKey = key;
     const isGM = gm === Store.S.uid;
     cv.subs.push(Store.watchCampaign(gm, campId, s => { cv.camp = s.exists ? s.data : null; if (cv.camp) campDocs.set(campId, cv.camp); rerender(); }));
     cv.subs.push(Store.watchRoster(campId, rows => { cv.roster = rows.map(r => r.data).filter(Boolean); syncMembers(); loadNames(); rerender(); }));
-    if (isGM) { cv.subs.push(Store.watchHidden(campId, rows => { cv.hidden = rows.map(r => r.data); rerender(); })); cv.subs.push(Store.watchRequests(campId, rows => { cv.reqs = rows; rerender(); })); }
+    if (isGM) { cv.sealed = new Map(); cv.subs.push(Store.watchSealed(campId, rows => { cv.sealed = new Map(rows.filter(r => r.data).map(r => [r.data.rid || r.id, r.data])); rerender(); }));
+      cv.subs.push(Store.watchHidden(campId, rows => { cv.hidden = rows.map(r => r.data); rerender(); })); cv.subs.push(Store.watchRequests(campId, rows => { cv.reqs = rows; rerender(); })); }
     watchMember(gm); // eventos do mestre
     Store.joinPresence(campId, { uid: Store.S.uid }, peers => { cv.peers = (peers || []).map(p => p.state && p.state.uid).filter(Boolean); rerender(); });
   }
@@ -182,6 +183,7 @@
   }
   function allEvents() {
     let ev = []; for (const [uid, list] of cv.events) for (const e of list) ev.push(Object.assign({ _uid: uid }, e));
+    if (Store.S.uid === cv.gm && cv.sealed && cv.sealed.size) ev = ev.map(e => e.sealed && cv.sealed.get(e.rid) ? Object.assign({ _uid: e._uid }, cv.sealed.get(e.rid), { sealedFull: true, sealed: true }) : e);
     if (Store.S.uid === cv.gm) ev = ev.filter(e => !e.hiddenMark).concat(cv.hidden.map(h => Object.assign({ _uid: cv.gm }, h)));
     ev.sort((a, b) => b.ts - a.ts); const seen = new Set(); ev = ev.filter(e => !e.rid || (!seen.has(e.rid) && seen.add(e.rid))); return ev.slice(0, 120);
   }
@@ -295,7 +297,7 @@
         t.conds = v.conds.split(',').map(s => s.trim()).filter(Boolean);
       }, !x.hidden && v.v ? `${v.op === 'dmg' ? 'causou ' + v.v + ' de dano em' : v.op === 'heal' ? 'curou ' + v.v + ' PV de' : 'ajustou os PV de'} ${x.name}` : null), 'Aplicar');
     },
-    'my-init': () => { const me = myRoster(); const ch = me && App.chars.get(me.cid); if (!ch) return App.toast('Escolha um personagem.'); const d = App.compute(ch); const s = d.skills.iniciativa; const r = App.rollTest({ label: 'Iniciativa', kind: 'iniciativa', dice: s.dice, bonus: s.bonus, cid: ch.id, charName: ch.ident.name, parts: s.parts, ctx: { gm: cv.gm, campId: cv.campId } }); Store.setRoster(cv.campId, { init: r.total }, me); },
+    'my-init': () => { const me = myRoster(); const ch = me && App.chars.get(me.cid); if (!ch) return App.toast('Escolha um personagem.'); const d = App.compute(ch); const s = d.skills.iniciativa; const r = App.rollTest({ label: 'Iniciativa', kind: 'iniciativa', dice: s.dice, bonus: s.bonus, cid: ch.id, charName: ch.ident.name, parts: s.parts, ctx: { gm: cv.gm, campId: cv.campId } }); if (!App._lastSealed) Store.setRoster(cv.campId, { init: r.total }, me); },
     'gm-hit': (el) => {
       const uid = el.dataset.u; const m = cv.roster.find(x => x.uid === uid); const ch = cv.sheets.get(uid); if (!m || !ch) return App.toast('Ficha indisponível.');
       App.ask(`Alterar recursos de ${ch.ident.name}`, [{ id: 'k', label: 'Recurso', type: 'select', value: 'pv', options: [['pv', 'PV'], ['pe', 'PE'], ['san', 'SAN'], ['pd', 'PD']] }, { id: 'op', label: 'Operação', type: 'select', value: 'dmg', options: [['dmg', 'Reduzir (dano/gasto)'], ['heal', 'Recuperar']] }, { id: 'v', label: 'Valor', type: 'number', value: 1 }, { id: 'cond', label: 'Adicionar condição (opcional)', type: 'select', value: '', options: [['', '—']].concat(D.conditions.map(x => [x.id, x.name])) }],
@@ -389,7 +391,7 @@
   }
   // atividade do jogador publicada na campanha da ficha
   App.activity = function (ch, text) { const ctx = App.rollCtx(ch.id); if (ctx) Store.postEvent(ctx.campId, { type: 'act', charName: ch.ident.name, text }).catch(() => {}); };
-  App.onInitiative = function (ch, total) { const ctx = App.rollCtx(ch.id); if (!ctx || ctx.gm === Store.S.uid) return; Store.getDoc(`rost/${ctx.campId}/m/${Store.S.uid}`).then(r => Store.setRoster(ctx.campId, { init: total }, r.data)).catch(() => {}); };
+  App.onInitiative = function (ch, total) { const ctx = App.rollCtx(ch.id); if (!ctx || ctx.gm === Store.S.uid) return; if (App._lastSealed) return; /* resultado oculto: o mestre puxa a iniciativa da rolagem selada */ Store.getDoc(`rost/${ctx.campId}/m/${Store.S.uid}`).then(r => Store.setRoster(ctx.campId, { init: total }, r.data)).catch(() => {}); };
 
   // ---------- Conteúdo personalizado ----------
   const TYPES = {

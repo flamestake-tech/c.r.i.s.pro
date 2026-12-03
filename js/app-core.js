@@ -85,32 +85,61 @@
     }
     const j = joins.find(x => x.cid === cid); return j ? { gm: j.gm, campId: j.campId } : null;
   };
+  // ---------- som dos dados (só em rolagens feitas aqui; atualizações do banco não tocam som) ----------
+  const snd = { el: null, last: 0 };
+  App.soundOn = () => { try { return localStorage.getItem('op_sound') !== '0'; } catch (_) { return true; } };
+  App.setSound = (on) => { try { localStorage.setItem('op_sound', on ? '1' : '0'); } catch (_) { } };
+  App.playDice = function () {
+    if (!App.soundOn()) return; const now = Date.now(); if (now - snd.last < 150) return; snd.last = now;
+    try { if (!snd.el) { snd.el = new Audio('audio/dice.mp3'); snd.el.preload = 'auto'; } const a = snd.el.cloneNode(); a.volume = 0.45; const p = a.play(); if (p && p.catch) p.catch(() => { }); } catch (_) { }
+  };
+  // resultados ocultos dos jogadores (configuração da campanha; aplicada no banco pelo Firebase)
+  App.campOf = (campId) => (App._cx && App._cx.campDocs && App._cx.campDocs.get(campId)) || (App.cv && App.cv.camp && App.cv.camp.id === campId ? App.cv.camp : null);
+  App.sealedFor = (ctx) => { if (!ctx || ctx.gm === Store.S.uid || Store.S.backend !== 'firebase') return false; const c = App.campOf(ctx.campId); return !!(c && c.settings && c.settings.hideResults); };
   App.publishRoll = async function (ev, cid, opts) {
     opts = opts || {};
     if (ev._pub) return; Object.defineProperty(ev, '_pub', { value: true }); // cada evento é publicado uma única vez
     ev.ts = Date.now(); ev.rid = ev.rid || (Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
-    App.rollsLocal.unshift(Object.assign({ local: true }, ev)); App.rollsLocal = App.rollsLocal.slice(0, 60);
-    showRollCard(ev);
     const ctx = opts.ctx || App.rollCtx(cid);
+    const sealed = !opts.hidden && App.sealedFor(ctx); App._lastSealed = sealed;
+    const blind = sealed && ((App.campOf(ctx.campId).settings || {}).blindSelf !== false);
+    App.rollsLocal.unshift(Object.assign({ local: true }, ev, blind ? { sealed: true } : {})); App.rollsLocal = App.rollsLocal.slice(0, 60);
+    showRollCard(ev);
     if (!ctx) return;
     try {
       if (opts.hidden) { await Store.postHidden(ctx.campId, ev); await Store.postEvent(ctx.campId, { type: 'roll', hiddenMark: true, label: 'Rolagem oculta do mestre', kind: ev.kind }); }
+      else if (sealed) { await Store.postSealed(ctx.campId, ev); await Store.postEvent(ctx.campId, { type: 'roll', sealed: true, label: ev.label, kind: ev.kind, charName: ev.charName, rid: ev.rid }); }
       else await Store.postEvent(ctx.campId, ev);
     } catch (e) { App.toast('Não foi possível publicar a rolagem na campanha.'); }
   };
   App.rollTest = function (o) { // o: {label, kind, dice, bonus, cid, charName, parts, ctx, hidden}
-    const r = Dice.test(o.dice, o.bonus);
+    const r = Dice.test(o.dice, o.bonus); App.playDice();
     const ev = { type: 'roll', kind: o.kind || 'pericia', label: o.label, charName: o.charName || '', cid: o.cid || '', mode: 'test',
       rolls: r.rolls, chosen: r.chosen, worst: r.worst, bonus: r.bonus, total: r.total, parts: o.parts || [], nDice: o.dice, extra: o.extra || null, dt: o.dt != null ? o.dt : null, threat: o.threat || null, attr: o.attr || null, attrChanged: !!o.attrChanged };
     App.publishRoll(ev, o.cid, { ctx: o.ctx, hidden: o.hidden });
     return r;
   };
   App.rollExpr = function (o) { // o: {label, kind, expr, cid, charName, critMult, parts}
-    let r; try { r = Dice.roll(o.expr, { critMult: o.critMult }); } catch (e) { App.toast(e.message); return null; }
+    let r; try { r = Dice.roll(o.expr, { critMult: o.critMult }); } catch (e) { App.toast(e.message); return null; } App.playDice();
     const ev = { type: 'roll', kind: o.kind || 'livre', label: o.label || o.expr, charName: o.charName || '', cid: o.cid || '', mode: 'expr', expr: o.expr,
       groups: r.parts.map(p => ({ label: p.label, rolls: p.rolls, sides: p.sides })), mod: r.mod, mult: r.mult, total: r.total, crit: !!o.critMult, parts: o.parts || [] };
     App.publishRoll(ev, o.cid, { ctx: o.ctx, hidden: o.hidden });
     return r;
+  };
+  // Resumo compacto: resultado, dados, bônus e penalidades
+  App.rollSummary = function (ev) {
+    if (ev.mode === 'test') { const parts = (ev.parts || []).map(p => Number(p[1]) || 0); const ps = parts.reduce((a, b) => a + b, 0); const rest = (Number(ev.bonus) || 0) - ps; const all = parts.concat(rest ? [rest] : []);
+      return { dice: ev.chosen, bonus: all.filter(x => x > 0).reduce((a, b) => a + b, 0), pen: -all.filter(x => x < 0).reduce((a, b) => a + b, 0), total: ev.total }; }
+    const g = (ev.groups || []).map(gp => gp.rolls.reduce((a, b) => a + b, 0) * (String(gp.label).startsWith('-') ? -1 : 1));
+    const mod = Number(ev.mod) || 0; return { dice: g.filter(x => x > 0).reduce((a, b) => a + b, 0), bonus: mod > 0 ? mod : 0, pen: (mod < 0 ? -mod : 0) - g.filter(x => x < 0).reduce((a, b) => a + b, 0), total: ev.total, mult: ev.mult > 1 ? ev.mult : 0 };
+  };
+  App.rollSummaryHTML = function (ev, isNew) {
+    if (ev.sealed && !ev.sealedFull) return App.rollCardHTML(ev);
+    const s = App.rollSummary(ev); const { state } = App.rollState(ev);
+    const dl = ev.mode === 'test' ? `${(ev.rolls || []).length}d20` : (ev.groups || []).map(g => g.label).join(' ');
+    return `<div class="rsum ${state} ${isNew ? 'new' : ''}"><div class="rs-t"><span>Resultado</span><b class="num">${esc(s.total)}</b></div>
+      <div class="rs-c">Dados <b>${s.dice}</b>${s.bonus ? ` + bônus <b>${s.bonus}</b>` : ''}${s.pen ? ` − penalidades <b>${s.pen}</b>` : ''}${s.mult ? ` × ${s.mult}` : ''}</div>
+      <div class="rs-d">${esc(dl)}${ev.mode === 'test' ? ' · ' + (ev.rolls || []).map(v => v === ev.chosen ? `<b>${v}</b>` : v).join(' ') : ' · ' + (ev.groups || []).map(g => g.rolls.join(' ')).join(' | ')}${ev.label && ev.kind !== 'livre' ? ' · ' + esc(ev.label) : ''}</div></div>`;
   };
   // Cartão de resultado. Destaque: o total; abaixo, os dados (quantidade e tipo), os modificadores e a situação especial.
   App.rollState = function (ev) {
@@ -127,6 +156,7 @@
   };
   App.rollCardHTML = function (ev, isNew, big) {
     const who = [ev.charName, ev.playerName].filter(Boolean).map(esc).join(' · ');
+    if (ev.sealed && !ev.sealedFull) return `<div class="rc compact sealed"><div class="rc-h"><div class="rc-t">${esc(ev.label)}</div><div class="rc-w">${who}${who ? ' · ' : ''}${time(ev.ts)}</div></div><p class="tiny muted" style="margin:4px 0 0">Resultado visível só para o mestre.</p></div>`;
     if (ev.hiddenMark) return `<div class="rc compact"><div class="rc-h"><div class="rc-t">${esc(ev.label)}</div><div class="rc-w">${who} · ${time(ev.ts)}</div></div><p class="tiny muted" style="margin:4px 0 0">O resultado fica só com o mestre.</p></div>`;
     const { tags, state } = App.rollState(ev);
     const dieChip = (v, s, cls) => `<span class="die ${cls || ''}" title="d${s}"><b>${v}</b><i>d${s}</i></span>`;
@@ -159,31 +189,35 @@
   }
 
   // ---------- bandeja de dados ----------
-  const tray = { n: 1, mod: 0, expr: '' };
+  const tray = { n: 1, mod: 0 };
+  const DIE_POLY = { 4: '20,4 37,34 3,34', 6: '6,6 34,6 34,34 6,34', 8: '20,2 37,20 20,38 3,20', 10: '20,2 37,16 30,36 10,36 3,16', 12: '20,2 37,14 31,35 9,35 3,14', 20: '20,2 36,11 36,29 20,38 4,29 4,11', 100: '20,2 36,11 36,29 20,38 4,29 4,11' };
+  function dieSvg(s) { return `<svg viewBox="0 0 40 40" aria-hidden="true"><polygon points="${DIE_POLY[s]}"/>${s === 20 ? '<path d="M20 2V14M20 14L36 29M20 14L4 29" fill="none"/><polygon points="20,14 36,29 4,29" fill="none"/>' : s === 100 ? '<polygon points="20,8 31,14 31,26 20,32 9,26 9,14" fill="none"/>' : ''}</svg>`; }
+  // bandeja simplificada: toque no dado e a rolagem acontece na hora (quantidade e modificador por botões, sem digitar)
   function renderTray() {
-    const el = $('#tray');
+    const el = $('#tray'); const fd = document.querySelector('.feed'); if (fd) fd.classList.toggle('withtray', !!App.trayOpen);
     if (!App.trayOpen) { el.hidden = true; return; }
     el.hidden = false;
-    const ctx = App.activeCampKey ? 'Publicando na campanha aberta' : (App.camps.joins.length || App.camps.gm.length ? 'Abra uma campanha para publicar' : 'Rolagens locais');
-    el.innerHTML = `<div class="ph"><h3>Dados</h3><button class="btn sm ghost" data-act="tray-close" aria-label="Fechar">Fechar</button></div>
-      <div class="row small muted" style="margin:6px 0 10px">${esc(ctx)}</div>
-      <div class="row" style="margin-bottom:8px"><label class="f" style="width:90px">Quantidade<input type="number" id="tn" min="1" max="50" value="${tray.n}"></label><label class="f" style="width:110px">Modificador<input type="number" id="tm" value="${tray.mod}"></label>
-      <label class="f grow">Expressão<input type="text" id="te" placeholder="ex.: 3d20+10" value="${esc(tray.expr)}"></label></div>
-      <div class="dgrid">${[4, 6, 8, 10, 12, 20, 100].map(s => `<button data-act="tray-die" data-s="${s}">d${s}</button>`).join('')}</div>
-      <div class="row" style="margin-top:8px"><button class="btn sm" data-act="tray-expr">Rolar expressão</button><button class="btn sm" data-act="tray-op" title="N d20, usa o maior, soma o modificador">Teste OP (Nd20 maior)</button>
-      ${App.activeCampKey && App.activeCampKey.startsWith(Store.S.uid + ':') ? `<label class="chk tiny"><input type="checkbox" id="thid"> oculta</label>` : ''}</div>
-      <button class="btn sm ghost" style="margin-top:6px" data-act="go" data-r="roll">Abrir Rolagem Livre completa</button>
-      <div id="trayResults" style="margin-top:12px">${App.rollsLocal.length ? `<div class="label" style="margin-bottom:6px">Último resultado</div>${App.rollCardHTML(App.rollsLocal[0], App._trayFresh === App.rollsLocal[0], true)}${App.rollsLocal.length > 1 ? `<div class="label" style="margin:12px 0 6px">Histórico</div>${App.rollsLocal.slice(1, 15).map(ev => App.rollCardHTML(ev)).join('')}` : ''}` : '<div class="empty">Nenhuma rolagem nesta sessão.</div>'}</div>`; App._trayFresh = null;
+    const isGmCtx = App.activeCampKey && App.activeCampKey.startsWith(Store.S.uid + ':');
+    const last = App.rollsLocal[0];
+    el.innerHTML = `<div class="ph"><h3>Dados</h3><div class="row" style="gap:4px"><button class="ibtn sm snd ${App.soundOn() ? 'on' : ''}" data-act="snd-tog" title="Som dos dados" aria-label="Som dos dados ${App.soundOn() ? 'ligado' : 'desligado'}">${App.soundOn() ? '🔊' : '🔈'}</button><button class="btn sm ghost" data-act="tray-close" aria-label="Fechar">Fechar</button></div></div>
+      <div class="dice-row">${[4, 6, 8, 10, 12, 20, 100].map(s => `<button class="die-b d${s}" data-act="tray-die" data-s="${s}" aria-label="Rolar ${tray.n}d${s}">${dieSvg(s)}<span>d${s}</span></button>`).join('')}</div>
+      <div class="tray-q"><span class="tiny muted">Dados</span><button class="ibtn sm" data-act="tray-n" data-v="-1" aria-label="Menos um dado">−</button><b class="num">${tray.n}</b><button class="ibtn sm" data-act="tray-n" data-v="1" aria-label="Mais um dado">+</button>
+        <span class="tiny muted" style="margin-left:10px">Mod.</span><button class="ibtn sm" data-act="tray-m" data-v="-1" aria-label="Diminuir modificador">−</button><b class="num">${tray.mod > 0 ? '+' : ''}${tray.mod}</b><button class="ibtn sm" data-act="tray-m" data-v="1" aria-label="Aumentar modificador">+</button>
+        ${isGmCtx ? `<label class="chk tiny" style="margin-left:auto"><input type="checkbox" id="thid" ${tray.hid ? 'checked' : ''}> oculta</label>` : ''}</div>
+      <div id="trayResults">${last ? App.rollSummaryHTML(last, App._trayFresh === last) + (App.rollsLocal.length > 1 ? `<div class="tray-h">${App.rollsLocal.slice(1, 8).map(ev => `<div class="th-r">${ev.sealed && !ev.sealedFull ? `<span>${esc(ev.label)}</span><b>?</b>` : `<span>${esc(ev.label)}</span><b class="num">${esc(ev.total)}</b>`}</div>`).join('')}</div>` : '') : '<p class="tiny muted" style="text-align:center;margin:14px 0 4px">Toque em um dado para rolar.</p>'}</div>
+      <button class="btn sm ghost" style="margin-top:8px;width:100%" data-act="go" data-r="roll">Rolagem Livre completa (expressões)</button>`;
+    const h = el.querySelector('#thid'); if (h) h.addEventListener('change', () => { tray.hid = h.checked; });
   }
   App.renderTray = renderTray;
-  function trayVals() { tray.n = Math.max(1, Number($('#tn').value) || 1); tray.mod = Number($('#tm').value) || 0; tray.expr = $('#te').value; return { hidden: !!($('#thid') && $('#thid').checked) }; }
+  function trayVals() { return { hidden: !!(tray.hid && App.activeCampKey && App.activeCampKey.startsWith(Store.S.uid + ':')) }; }
   const ctxFromActive = () => App.activeCampKey ? { gm: App.activeCampKey.split(':')[0], campId: App.activeCampKey.split(':')[1] } : null;
   Object.assign(App.actions, {
     'tray-toggle': () => { App.trayOpen = !App.trayOpen; renderTray(); },
     'tray-close': () => { App.trayOpen = false; renderTray(); },
     'tray-die': (el) => { const o = trayVals(); const e = `${tray.n}d${el.dataset.s}${tray.mod ? sg(tray.mod) : ''}`; App.rollExpr({ expr: e, label: e, kind: 'livre', ctx: ctxFromActive(), hidden: o.hidden, charName: App.myRollName() }); },
-    'tray-expr': () => { const o = trayVals(); if (!tray.expr.trim()) return App.toast('Digite uma expressão, ex.: 2d6+5'); App.rollExpr({ expr: tray.expr, label: tray.expr, kind: 'livre', ctx: ctxFromActive(), hidden: o.hidden, charName: App.myRollName() }); },
-    'tray-op': () => { const o = trayVals(); App.rollTest({ label: `Teste ${tray.n}d20 ${tray.mod ? sg(tray.mod) : ''}`, kind: 'livre', dice: tray.n, bonus: tray.mod, ctx: ctxFromActive(), hidden: o.hidden, charName: App.myRollName() }); },
+    'tray-n': (el) => { tray.n = Math.max(1, Math.min(50, tray.n + Number(el.dataset.v))); renderTray(); },
+    'tray-m': (el) => { tray.mod = Math.max(-99, Math.min(99, tray.mod + Number(el.dataset.v))); renderTray(); },
+    'snd-tog': () => { App.setSound(!App.soundOn()); renderTray(); if (App.soundOn()) App.playDice(); },
     'modal-close': () => App.closeModal(),
   });
   App.myRollName = function () {

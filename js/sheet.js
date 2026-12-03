@@ -12,6 +12,14 @@
   App.currentChar = () => current().ch;
   function save(ch) { if (!App.params.ext) Store.saveSheet(ch); else if (App.params.extEdit && App.params.extUid) Store.saveSheetOf(App.params.extUid, ch); }
   App.saveChar = save;
+  document.addEventListener('change', e => { const el = e.target.closest && e.target.closest('select[data-chg="nex"]'); if (el && App.actions['nex-set']) App.actions['nex-set'](el); });
+  // − / + : um toque = 1 ponto; segurar repete (sem digitar)
+  let hold = null;
+  const stopHold = () => { if (hold) { clearTimeout(hold.t); clearInterval(hold.iv); } };
+  document.addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('button[data-hold]'); if (!b) return; stopHold(); const act = b.dataset.act, k = b.dataset.k, v = b.dataset.v;
+    hold = { fired: 0 }; hold.t = setTimeout(() => { hold.iv = setInterval(() => { const el = document.querySelector(`button[data-hold][data-act="${act}"][data-k="${k}"][data-v="${v}"]`); if (!el || !App.actions[act]) return stopHold(); hold.fired++; App.actions[act](el); }, 110); }, 420); });
+  ['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, stopHold, true));
+  document.addEventListener('click', e => { if (hold && hold.fired && e.target.closest && e.target.closest('button[data-hold]')) { e.stopImmediatePropagation(); e.preventDefault(); hold = null; } }, true);
   const allCurses = () => D.curses.concat(App.hb.curses || []);
   const allMods = () => D.weaponMods.map(m => Object.assign({ kind: 'arma' }, m)).concat(D.armorMods.map(m => Object.assign({ kind: 'protecao', for_: 'protecao' }, m)), D.accMods.map(m => Object.assign({ kind: 'acessorio', for_: 'acessorio' }, m)), (App.hb.wmods || []).map(m => Object.assign({ for_: m.on || 'todas' }, m)));
   const findMod = (id) => allMods().find(m => m.id === id);
@@ -43,7 +51,7 @@
         <span>Origem</span><button class="u" style="text-align:left;cursor:pointer" data-act="det-origin">${esc(d.origin ? d.origin.name : '— escolher —')}</button></div>
       <div class="idf b"><span>Jogador</span><input class="u" type="text" id="h_player" data-bind="ident.player" value="${esc(ch.ident.player)}" ${ro ? 'disabled' : ''}>
         <span>Classe</span><button class="u" style="text-align:left;cursor:pointer" data-act="det-class">${esc(cls ? cls.name : '— escolher —')}${t ? ' - ' + esc(t.name) : ''}</button></div>
-      <div class="tools">${camp ? `<button class="ibtn" title="Abrir a mesa da campanha" data-act="camp-open" data-gm="${esc(camp.gm)}" data-id="${esc(camp.campId)}">${IC.chat}</button><span class="small muted">Campanha: <b style="color:var(--ink)">${esc(App.campName(camp.campId) || '…')}</b></span>${mapBtn(camp.campId)}` : ''}
+      <div class="tools">${camp ? `<button class="ibtn" title="Abrir a mesa da campanha" data-act="camp-open" data-gm="${esc(camp.gm)}" data-id="${esc(camp.campId)}">${IC.chat}</button><span class="small muted">Campanha: <b style="color:var(--ink)">${esc(App.campName(camp.campId) || '…')}</b>${!ro && Store.S.backend === 'firebase' ? `<button class="privtog ${ch.privacy === 'privada' ? 'priv' : ''}" data-act="sheet-priv" title="${ch.privacy === 'privada' ? 'Ficha privada: só você e o mestre veem' : 'Ficha pública: todos da campanha veem'}">${ch.privacy === 'privada' ? '🔒 Privada' : '👁 Pública'}</button>` : ''}</span>${mapBtn(camp.campId)}` : ''}
         <button class="ibtn" title="Material de Apoio" data-act="apoio-open">${IC.book}</button>${!ro ? `<button class="btn sm outline" data-act="tab" data-t="ajustes">Personalização</button><button class="ibtn" title="Ajustes" data-act="tab" data-t="ajustes">${IC.gear}</button>` : ''}</div></div>`;
   }
 
@@ -89,11 +97,10 @@
     const pct = r.max > 0 ? Math.max(0, Math.min(100, r.cur / r.max * 100)) : 0;
     const tpct = r.max > 0 ? Math.min(100 - pct, r.temp / r.max * 100) : 0;
     const a = ro ? 'gm-req' : 'res-step';
-    return `<div class="bar ${cls}"><div class="cap">${label}</div><div class="barrow"><div class="track"><i class="fill" style="width:${pct}%"></i>${tpct ? `<i class="tmp" style="left:${pct}%;width:${tpct}%"></i>` : ''}
-      <button data-act="${a}" data-k="${k}" data-v="-5" aria-label="−5 ${label}">«</button><button data-act="${a}" data-k="${k}" data-v="-1" aria-label="−1 ${label}">‹</button>
-      <span class="v" role="button" tabindex="0" data-act="${ro ? '' : 'res-edit'}" data-k="${k}" title="Editar ${label}${r.temp ? ` (${r.cur} atuais + ${r.temp} temporários de ${r.max})` : ''}"><b>${r.cur}</b>${r.temp ? `<span class="tmpv" title="Pontos temporários">+${r.temp}</span>` : ''}<span class="sl">/</span><span class="mx">${r.max}</span></span>
-      <button data-act="${a}" data-k="${k}" data-v="1" aria-label="+1 ${label}">›</button><button data-act="${a}" data-k="${k}" data-v="5" aria-label="+5 ${label}">»</button></div>
-      ${!ro ? `<button class="tmpbtn ${r.temp ? 'on' : ''}" data-act="res-temp" data-k="${k}" title="Pontos temporários de ${label}" aria-label="Pontos temporários de ${label}">+</button>` : `<span class="tmpbtn ${r.temp ? 'on' : ''}" aria-hidden="true">${r.temp ? '' : ''}</span>`}</div>
+    return `<div class="bar ${cls}"><div class="cap">${label}</div><div class="barrow"><button class="pm" data-act="${a}" data-k="${k}" data-v="-1" data-hold="1" aria-label="−1 ${label} (segure para repetir)">−</button><div class="track"><i class="fill" style="width:${pct}%"></i>${tpct ? `<i class="tmp" style="left:${pct}%;width:${tpct}%"></i>` : ''}
+      <span class="v" role="button" tabindex="0" data-act="${ro ? '' : 'res-edit'}" data-k="${k}" title="Editar ${label}${r.temp ? ` (${r.cur} atuais + ${r.temp} temporários de ${r.max})` : ''}"><b>${r.cur}</b>${r.temp ? `<span class="tmpv" title="Pontos temporários">+${r.temp}</span>` : ''}<span class="sl">/</span><span class="mx">${r.max}</span></span></div>
+      <button class="pm" data-act="${a}" data-k="${k}" data-v="1" data-hold="1" aria-label="+1 ${label} (segure para repetir)">+</button>
+      ${!ro ? `<button class="tmpbtn ${r.temp ? 'on' : ''}" data-act="res-temp" data-k="${k}" title="Pontos temporários de ${label}" aria-label="Pontos temporários de ${label}">T</button>` : `<span class="tmpbtn ${r.temp ? 'on' : ''}" aria-hidden="true"></span>`}</div>
 </div>`;
   }
   function status(ch, d, ro) {
@@ -101,7 +108,7 @@
     const equip = d.defParts.filter(p => !['Base', 'Agilidade', 'Modificadores', 'Condições', 'Sobrecarregado'].includes(p[0])).reduce((s, p) => s + p[1], 0);
     const outros = d.defParts.filter(p => ['Modificadores', 'Condições', 'Sobrecarregado'].includes(p[0])).reduce((s, p) => s + p[1], 0);
     return `${App.pentagram(ch, d, ro)}
-      <div class="sboxes"><div class="sb"><button class="sbv hl" ${ro ? 'disabled' : 'data-act="nex-edit"'} aria-label="NEX">${d.survivor ? 'E' + d.stage : (d.mundane ? 0 : ch.nex) + '%'}</button><span class="sbc">${d.survivor ? 'Estágio' : 'NEX'}</span></div>
+      <div class="sboxes"><div class="sb">${ro || d.mundane ? `<button class="sbv hl" ${ro ? 'disabled' : 'data-act="nex-edit"'} aria-label="NEX">${d.survivor ? 'E' + d.stage : (d.mundane ? 0 : ch.nex) + '%'}</button>` : `<label class="sbv hl nexsel" title="${d.survivor ? 'Estágio' : 'NEX'}"><select data-chg="nex" aria-label="${d.survivor ? 'Estágio' : 'NEX'}">${d.survivor ? [1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === ch.stage ? 'selected' : ''}>E${n}</option>`).join('') : R.NEX_STEPS.map(n => `<option value="${n}" ${n === ch.nex ? 'selected' : ''}>${n}%</option>`).join('')}</select><span aria-hidden="true">▾</span></label>`}<span class="sbc">${d.survivor ? 'Estágio' : 'NEX'}</span></div>
         <div class="sb"><button class="sbv" data-act="det-pelimit" aria-label="Limite de PE por turno">${d.peLimit}</button><span class="sbc">PE / turno</span></div>
         <div class="sb"><span class="sbv">${d.desloc} m <small>/ ${Math.floor(d.desloc / 1.5)} q</small></span><span class="sbc">Deslocamento</span></div></div>
       ${bar(ch, 'pv', 'vida', 'Vida', d.pv, ro)}${d.semSan ? bar(ch, 'pd', 'pd', 'Determinação', d.pd, ro) : bar(ch, 'san', 'san', 'Sanidade', d.san, ro) + bar(ch, 'pe', 'esf', 'Esforço', d.pe, ro)}
@@ -343,6 +350,8 @@
     return [];
   }
   const CAT_TABS = [['armas', 'Armas'], ['municoes', 'Munições'], ['protecoes', 'Proteções'], ['geral', 'Geral'], ['amaldicoados', 'Amaldiçoados']];
+  // texto revisado do conteúdo oficial que originou um item do inventário (fonte central: js/revisao.js)
+  App.revOfItem = function (it) { const k = App.itemSrcKey && App.itemSrcKey(it); if (!k) return null; const src = catSource({ key: k }); return src && src.rev ? src.rev : null; };
   function catSource(x) { const [t, id] = x.key.split(':'); const pool = { w: D.weapons.concat(App.hb.weapons || []), a: D.armor.concat(App.hb.armor || []), g: D.gear.concat(App.hb.gear || []), p: D.paranormalItems, c: D.cursedItems.concat(App.hb.cursed || []) }[t] || []; return pool.find(i => i.id === id) || {}; }
   function addToInventory(ch, key, qty) {
     const it = itemFromKey(key, ch); if (!it) return; it.qty = Math.max(1, Number(qty) || 1); ch.inventory.push(it); save(ch); App.render();
@@ -368,8 +377,8 @@
       App.modal(`<div class="mh"><h3>${esc(x.name)} <span class="badge b-of">${x.book}</span></h3><button class="ibtn" data-act="modal-close" aria-label="Fechar">${IC.x}</button></div>
         <div class="mb"><p class="small muted" style="margin-top:0">${esc(x.sub || '')}</p>${src.img ? `<div class="det"><div><div class="img">${IC.img(src.img)}</div></div><div>` : '<div>'}
           <div class="facts">${x.meta.filter(z => z[1] !== '' && z[1] != null).map(z => fact(z[0], z[1], z[0] === 'Dano' || z[0] === 'Defesa')).join('')}${src.explosive && src.explosive.res ? fact('Resistência', src.explosive.res) : ''}</div>${src.img ? '</div></div>' : '</div>'}
-          ${desc ? sec('Descrição', `<p style="white-space:pre-wrap">${esc(desc)}</p>`) : ''}
-          ${x.key.startsWith('c:') && src.book === 'sah' ? '<p class="tiny dim">Efeito completo em Sobrevivendo ao Horror.</p>' : ''}
+          ${src.rev && window.OP_REV_HTML ? window.OP_REV_HTML(src.rev) : (desc ? sec('Descrição', `<p style="white-space:pre-wrap">${esc(desc)}</p>`) : '')}
+          ${!src.rev && x.key.startsWith('c:') && src.book === 'sah' ? '<p class="tiny dim">Efeito completo em Sobrevivendo ao Horror.</p>' : ''}
           ${App.bookTextSection ? App.bookTextSection('item:' + key, x.book) : ''}
           <div class="ft"><button class="btn ghost" id="catBack">← Catálogo</button><label class="row small" style="gap:6px">Quantidade <input type="number" id="dq" min="1" value="1" style="width:80px"></label><button class="btn primary" id="dAdd">Adicionar ao inventário</button></div></div>`, m => {
         m.querySelector('#catBack').addEventListener('click', () => addItemModal(App.catTab));
@@ -457,6 +466,17 @@
   }
 
   // ---------- Rolagem de perícia: escolha do atributo no momento (não altera a ficha) ----------
+  // rolagem de perícia: um toque rola na hora com o atributo da ficha; trocar atributo/bônus fica na janela de detalhes da perícia
+  function doSkillRoll(ch, id, cur, extra) {
+    const d = App.compute(ch); const s = d.skills[id]; if (!s) return;
+    const res = ['fortitude', 'reflexos', 'vontade'].includes(s.id) ? 'resistencia' : s.id === 'iniciativa' ? 'iniciativa' : 'pericia';
+    const at = (d.curses && d.curses.attrTest) || {}; cur = cur || s.attr; extra = extra || 0;
+    const diceFor = (a) => s.dice - (d.A[s.attr] + (at[s.attr] || 0)) + (d.A[a] + (at[a] || 0));
+    const notes = [s.blocked ? 'Perícia somente treinada: o personagem não é treinado.' : null, cur !== s.attr ? `Atributo trocado para esta rolagem: ${R.ATTR_NAMES[cur]} (padrão ${R.ATTR_NAMES[s.attr]}).` : null, priceNote(ch, d, s.id)].filter(Boolean).join(' ');
+    const r = App.rollTest({ label: `${res === 'resistencia' ? 'Resistência' : 'Teste'}: ${s.name} (${cur})`, kind: res, dice: diceFor(cur), bonus: s.bonus + extra, cid: ch.id, charName: ch.ident.name, parts: s.parts.concat(extra ? [['Situação', extra]] : []), extra: notes || null, attr: cur, attrChanged: cur !== s.attr });
+    if (s.id === 'iniciativa' && App.onInitiative) App.onInitiative(ch, r.total);
+    return r;
+  }
   function skillRollModal(ch, id) {
     const d = App.compute(ch); const s = d.skills[id]; if (!s) return;
     const res = ['fortitude', 'reflexos', 'vontade'].includes(s.id) ? 'resistencia' : s.id === 'iniciativa' ? 'iniciativa' : 'pericia';
@@ -474,10 +494,7 @@
       const upd = () => { const n = diceFor(cur); const b = s.bonus + (Number(m.querySelector('#rpBon').value) || 0); m.querySelector('#rpDice').textContent = `${n < 1 ? '2d20 (pior)' : n + 'd20'} ${sg(b)}`; m.querySelector('#rpNote').textContent = cur !== s.attr ? `usando ${R.ATTR_NAMES[cur]} no lugar de ${R.ATTR_NAMES[s.attr]}` : `atributo ${R.ATTR_NAMES[cur]}`; m.querySelectorAll('[data-at]').forEach(b2 => { b2.classList.toggle('on', b2.dataset.at === cur); b2.setAttribute('aria-checked', b2.dataset.at === cur); }); };
       m.querySelectorAll('[data-at]').forEach(b2 => b2.addEventListener('click', () => { cur = b2.dataset.at; upd(); }));
       m.querySelector('#rpBon').addEventListener('input', upd); upd();
-      const go = () => { const extra = Number(m.querySelector('#rpBon').value) || 0; App.closeModal();
-        const notes = [s.blocked ? 'Perícia somente treinada: o personagem não é treinado.' : null, cur !== s.attr ? `Atributo trocado para esta rolagem: ${R.ATTR_NAMES[cur]} (padrão ${R.ATTR_NAMES[s.attr]}).` : null, priceNote(ch, d, s.id)].filter(Boolean).join(' ');
-        const r = App.rollTest({ label: `${res === 'resistencia' ? 'Resistência' : 'Teste'}: ${s.name} (${cur})`, kind: res, dice: diceFor(cur), bonus: s.bonus + extra, cid: ch.id, charName: ch.ident.name, parts: s.parts.concat(extra ? [['Situação', extra]] : []), extra: notes || null, attr: cur, attrChanged: cur !== s.attr });
-        if (s.id === 'iniciativa' && App.onInitiative) App.onInitiative(ch, r.total); };
+      const go = () => { const extra = Number(m.querySelector('#rpBon').value) || 0; App.closeModal(); doSkillRoll(ch, id, cur, extra); };
       m.querySelector('#rpGo').addEventListener('click', go);
       m.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
       setTimeout(() => m.querySelector('#rpGo').focus(), 0);
@@ -553,7 +570,7 @@
     const mods = (it.mods || []).map(id => { const m = App.modText(it, findMod(id) || { id, name: id, desc: '' }); return `<li><b>${esc(m.name)}</b> — ${esc(m.desc)}</li>`; }).join('') + (it.custMods || []).map(m => `<li><b>${esc(m.name)}</b> — ${esc(m.effect)}</li>`).join('');
     const curses = (it.curses || []).map(id => { const c = App.curseText(it, findCurse(id) || { id, name: id, desc: '' }); return `<li><b>${esc(c.name)}</b> (${esc(ELN[c.el] || 'variável')}) — ${esc(c.desc || '')}</li>`; }).join('');
     App._bt = App.itemSrcKey && App.itemSrcKey(it) ? ['item:' + App.itemSrcKey(it), ''] : null; detailShell(it.name, it.img || IC.defaultFor(it.explosive ? 'granada' : it.kind === 'municao' ? 'municao' : it.weapon && it.weapon.kind === 'fogo' ? 'fogo' : it.kind, it.el), !ro ? `data-act="img-item" data-u="${it.uid}"` : '', facts.join(''),
-      (it.desc ? sec('Descrição', `<p style="white-space:pre-wrap">${esc(it.desc)}</p>`) : '') + (it.explosive ? sec('Efeito', `<p>${esc(it.explosive.effect || '')}</p>`) : '') + (it.ammoFor || it.props ? sec('Munição', `<p>${esc([it.ammoFor, it.props].filter(Boolean).join(' · '))}</p>`) : '') + (mods ? sec('Modificações (efeitos adicionais)', `<ul class="small fxlist">${mods}</ul>`) : '') + (curses ? sec('Maldições (efeitos adicionais)', `<ul class="small fxlist">${curses}</ul>`) : '') + (it.notes ? sec('Observações', `<p>${esc(it.notes)}</p>`) : ''),
+      ((() => { const rv = App.revOfItem ? App.revOfItem(it) : null; return rv && window.OP_REV_HTML ? window.OP_REV_HTML(rv) + (it.descEdited && it.desc ? sec('Anotação desta ficha', `<p style="white-space:pre-wrap">${esc(it.desc)}</p>`) : '') : (it.desc ? sec('Descrição', `<p style="white-space:pre-wrap">${esc(it.desc)}</p>`) : ''); })()) + (it.explosive ? sec('Efeito', `<p>${esc(it.explosive.effect || '')}</p>`) : '') + (it.ammoFor || it.props ? sec('Munição', `<p>${esc([it.ammoFor, it.props].filter(Boolean).join(' · '))}</p>`) : '') + (mods ? sec('Modificações (efeitos adicionais)', `<ul class="small fxlist">${mods}</ul>`) : '') + (curses ? sec('Maldições (efeitos adicionais)', `<ul class="small fxlist">${curses}</ul>`) : '') + (it.notes ? sec('Observações', `<p>${esc(it.notes)}</p>`) : ''),
       !ro ? `<button class="btn" data-act="ed-item" data-u="${it.uid}">Editar</button>${it.weapon ? `<button class="btn primary" data-act="attack" data-u="${it.uid}">Atacar</button>` : ''}${it.explosive ? `<button class="btn primary" data-act="throw" data-u="${it.uid}">Usar</button>` : ''}` : '');
   }
   function powerDetail(ch, p, def, ro) {
@@ -721,13 +738,19 @@
     'res-edit': withChar((ch, el) => { const k = el.dataset.k; const d = App.compute(ch); const r = d[k];
       App.ask(`${resLabel[k]}: ${r.cur}/${r.max}${r.temp ? ' (+' + r.temp + ' temp.)' : ''}`, [{ id: 'op', label: 'Operação', type: 'select', value: 'dmg', options: [['dmg', k === 'pv' ? 'Receber dano' : 'Gastar / perder'], ['heal', 'Recuperar'], ['set', 'Definir valor atual'], ['temp', 'Adicionar temporários'], ['tempset', 'Definir temporários']] }, { id: 'v', label: 'Valor', type: 'number', value: 1 }],
         v => { const n = Math.max(0, Number(v.v) || 0); if (v.op === 'dmg') R.applyResource(ch, d, k, -n); else if (v.op === 'heal') R.applyResource(ch, d, k, n); else if (v.op === 'set') ch.cur[k] = Math.min(n, r.max); else if (v.op === 'temp') ch.temp[k] = (Number(ch.temp[k]) || 0) + n; else ch.temp[k] = n; if (k === 'pv' && ch.cur.pv > 0) ch.deathTurns = 0; save(ch); App.render(); App.activity && App.activity(ch, `${resLabel[k]} ${v.op === 'dmg' ? '−' + n : v.op === 'heal' ? '+' + n : '→ ' + n}`); }, 'Aplicar'); }),
+    'sheet-priv': withChar((ch) => { ch.privacy = ch.privacy === 'privada' ? 'publica' : 'privada'; Store.saveSheet(ch, true); App.render(); App.toast(ch.privacy === 'privada' ? 'Ficha privada: só você e o mestre veem.' : 'Ficha pública: todos da campanha podem ver.'); }),
+    'nex-set': withChar((ch, el) => { const d = App.compute(ch); const n = Number(el.value);
+      if (d.survivor) { if (n > ch.stage) R.levelUpKeepCurrents(ch, D, App.hb, null, n); else ch.stage = n; }
+      else { if (n > ch.nex) R.levelUpKeepCurrents(ch, D, App.hb, n); else { ch.nex = n; const a = App.compute(ch); for (const k of ['pv', 'pe', 'san', 'pd']) if (ch.cur[k] > a[k].max) ch.cur[k] = a[k].max; } }
+      save(ch); App.render(); App.toast(d.survivor ? `Estágio ${n}` : `NEX ${n}%`); }),
     'nex-edit': withChar((ch) => { const d = App.compute(ch); if (d.survivor) return App.ask('Estágio', [{ id: 's', label: 'Estágio', type: 'select', value: ch.stage, options: [1, 2, 3, 4, 5].map(s => [s, s]) }], v => { const n = Number(v.s); if (n > ch.stage) R.levelUpKeepCurrents(ch, D, App.hb, null, n); else ch.stage = n; save(ch); App.render(); });
       if (d.mundane) return App.toast('Mundano tem NEX 0%. Para virar agente, troque a classe no topo da ficha.');
       App.ask('NEX', [{ id: 'n', label: 'NEX', type: 'select', value: ch.nex, options: R.NEX_STEPS.map(n => [n, n + '%']) }], v => { const n = Number(v.n); if (n > ch.nex) R.levelUpKeepCurrents(ch, D, App.hb, n); else { ch.nex = n; const a = App.compute(ch); for (const k of ['pv', 'pe', 'san', 'pd']) if (ch.cur[k] > a[k].max) ch.cur[k] = a[k].max; } save(ch); App.render(); }, 'Aplicar'); }),
     'death': withChar((ch, el) => { ch.deathTurns = el.dataset.d === '0' ? 0 : (ch.deathTurns || 0) + 1; save(ch); App.render(); if (ch.deathTurns >= 3) App.toast('Três turnos morrendo na mesma cena: o personagem morre (LR p.88).', 6000); }),
     'attr': withChar((ch, el) => { const a = el.dataset.a; ch.attrs[a] = Math.max(0, Math.min(9, ch.attrs[a] + Number(el.dataset.d))); save(ch); App.render(); }),
     'roll-attr': withChar((ch, el) => { const a = el.dataset.a; const d = App.compute(ch); const dice = ch.attrs[a] + (d.curses.attrTest[a] || 0) + (d.cond.dice.all || 0) + Math.min(0, d.cond.dice.attr[a] || 0); App.rollTest({ label: `Teste de ${R.ATTR_NAMES[a]}`, kind: 'atributo', dice, bonus: 0, cid: ch.id, charName: ch.ident.name }); }),
-    'roll-skill': withChar((ch, el) => skillRollModal(ch, el.dataset.s)),
+    'roll-skill': withChar((ch, el) => doSkillRoll(ch, el.dataset.s)),
+    'roll-skill-alt': withChar((ch, el) => skillRollModal(ch, el.dataset.s)),
     'rit-tog': (el) => { const k = el.dataset.k; const C = App.ritClosed; if (C.has(k)) C.delete(k); else C.add(k); App.render(); },
     'cond-auto': withChar((ch) => { ch.settings = ch.settings || {}; ch.settings.condAuto = ch.settings.condAuto === false ? true : false; save(ch); App.render(); App.toast(`Automatização de condições ${ch.settings.condAuto === false ? 'desligada' : 'ligada'}.`); }),
     'hab-locked': () => { App.showLockedAbil = !App.showLockedAbil; App.render(); },
@@ -744,7 +767,7 @@
       if (k === 'rd') return detailShell('Resistência a dano: ' + el.dataset.v, null, '', [fact('Valor', el.dataset.v, true), fact('Fonte', el.dataset.src || '—')].join(''), sec('O que é', `<p>${esc(r.text)}</p>`) + sec('Como funciona', `<p class="small">${esc(r.how)}</p>`));
       const s = d.skills[k]; detailShell(r.name || s.name, null, '', [fact('Teste', (s.dice < 1 ? '2d20 (pior)' : s.dice + 'd20') + sg(s.bonus), true), fact('Atributo', R.ATTR_NAMES[s.attr] || s.attr), fact('Grau', s.gradeName || '—'), d.resistBonus ? fact('Bônus em resistências', sg(d.resistBonus)) : ''].join(''),
         sec('O que é', `<p>${esc(r.text)}</p>`) + sec('Como funciona', `<p class="small">${esc(r.how)} ${esc((window.OP_INFO.TEST) || '')}</p>`) + sec('Composição do bônus', `<p class="small">${s.parts.map(p => esc(p[0]) + ' ' + sg(p[1])).join(' · ') || '—'}</p>`),
-        !App.isRO() ? `<button class="btn primary" data-act="roll-skill" data-s="${k}">Rolar ${esc(s.name)}</button>` : ''); },
+        !App.isRO() ? `<button class="btn ghost" data-act="roll-skill-alt" data-s="${k}">Outro atributo ou bônus…</button><button class="btn primary" data-act="roll-skill" data-s="${k}">Rolar ${esc(s.name)}</button>` : ''); },
     'det-prof': (el) => { const k = el.dataset.k; const P = (window.OP_INFO || {}).PROF || {}; const pen = (window.OP_INFO || {}).PROF_PEN || {}; const p = P[k] || { name: k, text: '' };
       const isArmor = ['leves', 'pesada'].includes(k); const ch = App.currentChar();
       const list = isArmor ? D.armor.filter(a => (k === 'leves' ? a.type === 'leve' : a.type !== 'leve')).map(a => a.name) : D.weapons.filter(w => w.prof === k && (w.book !== 'sah' || (ch && ch.settings.sah !== false))).map(w => w.name);

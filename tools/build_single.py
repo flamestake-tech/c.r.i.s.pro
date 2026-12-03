@@ -8,7 +8,7 @@ def data_uri(rel):
     p = os.path.join(root, rel); mt = mimetypes.guess_type(p)[0] or 'application/octet-stream'
     return f'data:{mt};base64,' + base64.b64encode(open(p, 'rb').read()).decode()
 imgs = {}
-for d, _, fs in os.walk(os.path.join(root, 'img')):
+for d, _, fs in [w for top in ('img', 'audio') for w in os.walk(os.path.join(root, top))]:
     for f in fs: rel = os.path.relpath(os.path.join(d, f), root).replace(os.sep, '/'); imgs[rel] = data_uri(rel)
 def inline_imgs(s, css=False):
     s = s.replace('img/el/${n[0]}.jpg', '${window.OP_ICONS.EL[n[0]]}')
